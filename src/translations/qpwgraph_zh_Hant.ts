@@ -956,6 +956,10 @@
         <translation>節點畫布</translation>
     </message>
     <message>
+        <source>Status</source>
+        <translation>狀態</translation>
+    </message>
+    <message>
         <source>Settings</source>
         <translation>設定</translation>
     </message>
@@ -1613,6 +1617,101 @@ Do you want to save the changes?</source>
     <message>
         <source>Not connected to PipeWire.</source>
         <translation>尚未連線到 PipeWire。</translation>
+    </message>
+    <message>
+        <source>Error</source>
+        <translation>錯誤</translation>
+    </message>
+    <message>
+        <source>Creating</source>
+        <translation>建立中</translation>
+    </message>
+    <message>
+        <source>Suspended</source>
+        <translation>已暫停</translation>
+    </message>
+    <message>
+        <source>Idle</source>
+        <translation>閒置</translation>
+    </message>
+    <message>
+        <source>Running</source>
+        <translation>執行中</translation>
+    </message>
+</context>
+<context>
+    <name>qpwgraph_stats</name>
+    <message>
+        <source>Applies to everything, until PipeWire is restarted</source>
+        <translation>套用到所有音訊，直到 PipeWire 重新啟動為止</translation>
+    </message>
+    <message>
+        <source>Sample rate:</source>
+        <translation>取樣率：</translation>
+    </message>
+    <message>
+        <source>Buffer size:</source>
+        <translation>緩衝大小：</translation>
+    </message>
+    <message>
+        <source>Status</source>
+        <translation>狀態</translation>
+    </message>
+    <message>
+        <source>Node</source>
+        <translation>節點</translation>
+    </message>
+    <message>
+        <source>State</source>
+        <translation>狀態</translation>
+    </message>
+    <message>
+        <source>Format</source>
+        <translation>格式</translation>
+    </message>
+    <message>
+        <source>Latency</source>
+        <translation>延遲</translation>
+    </message>
+    <message>
+        <source>Wait</source>
+        <translation>等待</translation>
+    </message>
+    <message>
+        <source>Busy</source>
+        <translation>處理</translation>
+    </message>
+    <message>
+        <source>Load</source>
+        <translation>負載</translation>
+    </message>
+    <message>
+        <source>Xruns</source>
+        <translation>Xrun</translation>
+    </message>
+    <message>
+        <source>Buffer size / sample rate</source>
+        <translation>緩衝大小 / 取樣率</translation>
+    </message>
+    <message>
+        <source>Time from being ready to actually start processing</source>
+        <translation>從就緒到實際開始處理的時間</translation>
+    </message>
+    <message>
+        <source>Time spent processing</source>
+        <translation>處理所花的時間</translation>
+    </message>
+    <message>
+        <source>Processing time out of the whole cycle</source>
+        <translation>處理時間佔整個週期的比例</translation>
+    </message>
+    <message>
+        <source>Times that processing was not done in time</source>
+        <translation>未能及時處理完成的次數</translation>
+    </message>
+    <message>
+        <source>Automatic</source>
+        <translation>自動</translation>
     </message>
 </context>
 <context>

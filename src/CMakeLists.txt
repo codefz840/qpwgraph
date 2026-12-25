@@ -35,6 +35,7 @@ set (HEADERS
   qpwgraph_options.h
   qpwgraph_palette.h
   qpwgraph_flow.h
+  qpwgraph_stats.h
 )
 
 set (SOURCES
@@ -59,6 +60,7 @@ set (SOURCES
   qpwgraph_options.cpp
   qpwgraph_palette.cpp
   qpwgraph_flow.cpp
+  qpwgraph_stats.cpp
 )
 
 set (FORMS

@@ -81,6 +81,30 @@ public:
 	void setMeters(const QSet<uint>& node_ids);
 	float meterLevel(uint node_id) const;
 
+	// Node status and timing, as of the last processing cycle.
+	struct Stats
+	{
+		uint id = 0;
+		uint driver_id = 0; // zero if not running.
+		QString name;
+		QString state;
+		QString format;
+		int quantum = 0;
+		int rate = 0;
+		double wait = 0.0; // microseconds.
+		double busy = 0.0;
+		int xruns = -1; // negative if unknown.
+	};
+
+	QList<Stats> stats() const;
+
+	// Ask for timing information, only while needed.
+	void setProfiling(bool on);
+
+	// PipeWire run-time settings (eg. "clock.force-rate").
+	QString setting(const QString& key) const;
+	void setSetting(const QString& key, const QString& value);
+
 	// Special port-type colors defaults.
 	static void resetPortTypeColors(qpwgraph_canvas *canvas);
 

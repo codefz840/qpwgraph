@@ -25,17 +25,25 @@
 #include "qpwgraph_connect.h"
 
 #include <pipewire/pipewire.h>
+#include <pipewire/impl.h>
 #include <pipewire/extensions/metadata.h>
+#include <pipewire/extensions/profiler.h>
 
+#include <spa/debug/types.h>
 #include <spa/param/audio/format-utils.h>
+#include <spa/param/audio/type-info.h>
 #include <spa/param/param.h>
+#include <spa/param/profiler.h>
 #include <spa/param/props.h>
 #include <spa/param/route.h>
 #include <spa/pod/builder.h>
+#include <spa/param/video/format-utils.h>
+#include <spa/param/video/type-info.h>
 #include <spa/pod/iter.h>
 
 #include <QMutexLocker>
 #include <QMultiHash>
+#include <QElapsedTimer>
 #include <QTimer>
 
 #include <QDir>
@@ -106,7 +114,7 @@ struct qpwgraph_pipewire::Proxy
 
 struct qpwgraph_pipewire::Object
 {
-	enum Type { Node, Port, Link, Device, Metadata };
+	enum Type { Node, Port, Link, Device, Metadata, Profiler };
 
 	Object(uint oid, Type otype) : id(oid), type(otype), p(nullptr) {}
 
@@ -170,6 +178,9 @@ struct qpwgraph_pipewire::Node : public qpwgraph_pipewire::Object
 	float node_volume;	// cubic scale; negative if unknown.
 	bool node_muted;
 	QList<float> node_volumes;	// linear, one per channel.
+	QString node_format;
+	Stats node_stats;			// timing only.
+	QElapsedTimer node_stats_age;
 };
 
 struct qpwgraph_pipewire::Port : public qpwgraph_pipewire::Object
@@ -211,8 +222,14 @@ struct qpwgraph_pipewire::Metadata : public qpwgraph_pipewire::Object
 {
 	Metadata (uint metadata_id) : Object(metadata_id, Type::Metadata) {}
 
-	QString default_sink;
-	QString default_source;
+	QHash<QString, QString> values;
+
+	// Name of a default device.
+	QString name(const QString& key) const
+	{
+		return QJsonDocument::fromJson(
+			values.value(key).toUtf8()).object().value("name").toString();
+	}
 };
 
 struct qpwgraph_pipewire::Meter
@@ -244,6 +261,8 @@ struct qpwgraph_pipewire::Data
 	NodeNames *node_names;
 
 	Metadata *metadata;	// the default one.
+	Metadata *settings;
+	Object *profiler;
 };
 
 inline uint qHash ( const qpwgraph_pipewire::Node::NameKey& key )
@@ -327,17 +346,58 @@ void qpwgraph_node_event_info ( void *data, const struct pw_node_info *info )
 }
 
 static
+QString qpwgraph_format_text ( const struct spa_pod *param )
+{
+	uint32_t media_type = 0;
+	uint32_t media_subtype = 0;
+	if (spa_format_parse(param, &media_type, &media_subtype) < 0
+		|| media_subtype != SPA_MEDIA_SUBTYPE_raw)
+		return QString();
+
+	if (media_type == SPA_MEDIA_TYPE_audio) {
+		struct spa_audio_info_raw info;
+		spa_zero(info);
+		if (spa_format_audio_raw_parse(param, &info) >= 0)
+			return QString("%1 %2 Hz %3 ch")
+				.arg(spa_debug_type_find_short_name(
+					spa_type_audio_format, info.format))
+				.arg(info.rate).arg(info.channels);
+	}
+	else
+	if (media_type == SPA_MEDIA_TYPE_video) {
+		struct spa_video_info_raw info;
+		spa_zero(info);
+		if (spa_format_video_raw_parse(param, &info) >= 0)
+			return QString("%1 %2x%3")
+				.arg(spa_debug_type_find_short_name(
+					spa_type_video_format, info.format))
+				.arg(info.size.width).arg(info.size.height);
+	}
+
+	return QString();
+}
+
+static
 void qpwgraph_node_event_param (
 	void *data, int /*seq*/, uint32_t id,
 	uint32_t /*index*/, uint32_t /*next*/, const struct spa_pod *param )
 {
 	qpwgraph_pipewire::Object *object
 		= static_cast<qpwgraph_pipewire::Object *> (data);
-	if (object == nullptr || param == nullptr || id != SPA_PARAM_Props)
+	if (object == nullptr || param == nullptr)
 		return;
 
 	qpwgraph_pipewire::Node *node
 		= static_cast<qpwgraph_pipewire::Node *> (object);
+
+	if (id == SPA_PARAM_Format) {
+		node->node_format = qpwgraph_format_text(param);
+		return;
+	}
+
+	if (id != SPA_PARAM_Props)
+		return;
+
 	float volume = node->node_volume;
 	bool muted = node->node_muted;
 
@@ -454,19 +514,16 @@ int qpwgraph_metadata_event_property ( void *data,
 	if (metadata == nullptr || subject != PW_ID_CORE)
 		return 0;
 
-	const QString& name = QJsonDocument::fromJson(
-		QByteArray(value)).object().value("name").toString();
-
 	// No key stands for all of them...
-	const bool is_sink
-		= (key == nullptr || ::strcmp(key, "default.audio.sink") == 0);
-	const bool is_source
-		= (key == nullptr || ::strcmp(key, "default.audio.source") == 0);
-	if (is_sink)
-		metadata->default_sink = name;
-	if (is_source)
-		metadata->default_source = name;
-	if ((is_sink || is_source) && metadata->p && metadata->p->pw)
+	if (key == nullptr)
+		metadata->values.clear();
+	else
+	if (value == nullptr)
+		metadata->values.remove(key);
+	else
+		metadata->values.insert(key, QString::fromUtf8(value));
+
+	if (metadata->p && metadata->p->pw)
 		metadata->p->pw->changedNotify();
 
 	return 0;
@@ -478,6 +535,83 @@ const struct pw_metadata_events qpwgraph_metadata_events = {
 	.property = qpwgraph_metadata_event_property,
 };
 // metadata-events.
+
+
+// profiler-events...
+static
+void qpwgraph_profiler_event_profile ( void *data, const struct spa_pod *pod )
+{
+	const qpwgraph_pipewire::Object *object
+		= static_cast<qpwgraph_pipewire::Object *> (data);
+	if (object == nullptr || object->p == nullptr || object->p->pw == nullptr)
+		return;
+
+	qpwgraph_pipewire *pw = object->p->pw;
+
+	struct spa_pod *cycle;
+	SPA_POD_STRUCT_FOREACH(pod, cycle) {
+		if (!spa_pod_is_object_type(cycle, SPA_TYPE_OBJECT_Profiler))
+			continue;
+		// The clock and driver blocks always go before any followers...
+		struct spa_fraction rate = SPA_FRACTION(0, 0);
+		int64_t duration = 0;
+		uint driver_id = 0;
+		struct spa_pod_prop *prop;
+		SPA_POD_OBJECT_FOREACH((struct spa_pod_object *)cycle, prop) {
+			// All fields must be given a place to go...
+			int32_t skip_int;
+			int64_t skip_long;
+			const char *skip_str;
+			if (prop->key == SPA_PROFILER_clock) {
+				spa_pod_parse_struct(&prop->value,
+					SPA_POD_Int(&skip_int), SPA_POD_Int(&skip_int),
+					SPA_POD_String(&skip_str), SPA_POD_Long(&skip_long),
+					SPA_POD_Fraction(&rate), SPA_POD_Long(&skip_long),
+					SPA_POD_Long(&duration));
+				continue;
+			}
+			const bool is_driver = (prop->key == SPA_PROFILER_driverBlock);
+			if (!is_driver && prop->key != SPA_PROFILER_followerBlock)
+				continue;
+			int32_t id = 0;
+			int64_t signal = 0;
+			int64_t awake = 0;
+			int64_t finish = 0;
+			int32_t xruns = -1;
+			struct spa_fraction latency = SPA_FRACTION(0, 0);
+			if (spa_pod_parse_struct(&prop->value,
+					SPA_POD_Int(&id), SPA_POD_String(&skip_str),
+					SPA_POD_Long(&skip_long), SPA_POD_Long(&signal),
+					SPA_POD_Long(&awake), SPA_POD_Long(&finish),
+					SPA_POD_Int(&skip_int), SPA_POD_Fraction(&latency),
+					SPA_POD_OPT_Int(&xruns)) < 0)
+				continue;
+			if (is_driver)
+				driver_id = uint(id);
+			qpwgraph_pipewire::Node *node = pw->findNode(uint(id));
+			if (node == nullptr)
+				continue;
+			qpwgraph_pipewire::Stats& stats = node->node_stats;
+			stats.driver_id = driver_id;
+			stats.quantum = int(duration * rate.num);
+			stats.rate = int(rate.denom);
+			// Skip the ones that are not done yet...
+			if (awake >= signal && finish >= awake) {
+				stats.wait = double(awake - signal) / 1000.0;
+				stats.busy = double(finish - awake) / 1000.0;
+			}
+			stats.xruns = xruns;
+			node->node_stats_age.start();
+		}
+	}
+}
+
+static
+const struct pw_profiler_events qpwgraph_profiler_events = {
+	.version = PW_VERSION_PROFILER_EVENTS,
+	.profile = qpwgraph_profiler_event_profile,
+};
+// profiler-events.
 
 
 // meter-events...
@@ -582,6 +716,11 @@ void qpwgraph_pipewire::Object::create_proxy ( qpwgraph_pipewire *pw )
 		version = PW_VERSION_METADATA;
 		events = &qpwgraph_metadata_events;
 		break;
+	case Profiler:
+		proxy_type = PW_TYPE_INTERFACE_Profiler;
+		version = PW_VERSION_PROFILER;
+		events = &qpwgraph_profiler_events;
+		break;
 	}
 
 	struct pw_proxy *proxy = (struct pw_proxy *)pw_registry_bind(
@@ -598,9 +737,9 @@ void qpwgraph_pipewire::Object::create_proxy ( qpwgraph_pipewire *pw )
 		pw_proxy_add_listener(proxy,
 			&p->proxy_listener, &qpwgraph_proxy_events, this);
 		if (type == Node) {
-			// Get notified of volume and mute changes...
-			uint32_t param_ids[] = { SPA_PARAM_Props };
-			pw_node_subscribe_params((struct pw_node *)proxy, param_ids, 1);
+			// Get notified of volume, mute and format changes...
+			uint32_t param_ids[] = { SPA_PARAM_Props, SPA_PARAM_Format };
+			pw_node_subscribe_params((struct pw_node *)proxy, param_ids, 2);
 		}
 		else
 		if (type == Device) {
@@ -771,6 +910,17 @@ void qpwgraph_registry_event_global (
 			pw->data()->metadata = new qpwgraph_pipewire::Metadata(id);
 			pw->addObjectEx(id, pw->data()->metadata);
 		}
+		else
+		if (name && ::strcmp(name, "settings") == 0) {
+			pw->data()->settings = new qpwgraph_pipewire::Metadata(id);
+			pw->addObjectEx(id, pw->data()->settings);
+		}
+	}
+	else
+	if (::strcmp(type, PW_TYPE_INTERFACE_Profiler) == 0) {
+		pw->data()->profiler = new qpwgraph_pipewire::Object(
+			id, qpwgraph_pipewire::Object::Profiler);
+		pw->addObjectEx(id, pw->data()->profiler);
 	}
 
 	if (nchanged > 0)
@@ -982,6 +1132,10 @@ bool qpwgraph_pipewire::open (void)
 		pw_deinit();
 		return false;
 	}
+
+	// Needed to get any profiling events; no harm done if missing.
+	pw_context_load_module(m_data->context,
+		PW_EXTENSION_MODULE_PROFILER, nullptr, nullptr);
 
 	struct pw_properties *props = nullptr;
 	if (!m_remote_name.isEmpty()) {
@@ -1435,8 +1589,9 @@ void qpwgraph_pipewire::flowNode (
 		const QString& node_name = prop(PW_KEY_NODE_NAME);
 		const Metadata *metadata = m_data->metadata;
 		node2.is_default = metadata && !node_name.isEmpty()
-			&& node_name == (node2.media_class.contains("Source")
-				? metadata->default_source : metadata->default_sink);
+			&& node_name == metadata->name(
+				node2.media_class.contains("Source")
+					? "default.audio.source" : "default.audio.sink");
 		node2.mix = !prop(MIX_NODE_KEY).isEmpty();
 		node2.volume = node->node_volume;
 		node2.muted = node->node_muted;
@@ -1763,6 +1918,108 @@ float qpwgraph_pipewire::meterLevel ( uint node_id ) const
 }
 
 
+// Node status and timing, as of the last processing cycle.
+QList<qpwgraph_pipewire::Stats> qpwgraph_pipewire::stats (void) const
+{
+	QList<Stats> list;
+
+	if (m_data == nullptr)
+		return list;
+
+	pw_thread_loop_lock(m_data->loop);
+
+	foreach (const Object *object, m_objects) {
+		if (object->type != Object::Node || object->p == nullptr)
+			continue;
+		const Node *node = static_cast<const Node *> (object);
+		const struct pw_node_info *info
+			= static_cast<const struct pw_node_info *> (node->p->info);
+		if (info == nullptr)
+			continue;
+		Stats stats;
+		// Not running anymore if there's no recent news...
+		if (node->node_stats_age.isValid()
+			&& node->node_stats_age.elapsed() < 3000)
+			stats = node->node_stats;
+		stats.id = node->id;
+		stats.name = node->node_name;
+		if (!node->media_name.isEmpty() && node->media_name != node->node_name)
+			stats.name += " - " + node->media_name;
+		switch (info->state) {
+		case PW_NODE_STATE_ERROR:
+			stats.state = tr("Error");
+			if (info->error)
+				stats.state += ": " + QString::fromUtf8(info->error);
+			break;
+		case PW_NODE_STATE_CREATING:
+			stats.state = tr("Creating");
+			break;
+		case PW_NODE_STATE_SUSPENDED:
+			stats.state = tr("Suspended");
+			break;
+		case PW_NODE_STATE_IDLE:
+			stats.state = tr("Idle");
+			break;
+		case PW_NODE_STATE_RUNNING:
+			stats.state = tr("Running");
+			break;
+		}
+		if (info->state != PW_NODE_STATE_SUSPENDED)
+			stats.format = node->node_format;
+		list.append(stats);
+	}
+
+	pw_thread_loop_unlock(m_data->loop);
+
+	return list;
+}
+
+
+void qpwgraph_pipewire::setProfiling ( bool on )
+{
+	if (m_data == nullptr)
+		return;
+
+	pw_thread_loop_lock(m_data->loop);
+	if (m_data->profiler) {
+		if (on)
+			m_data->profiler->create_proxy(this);
+		else
+			m_data->profiler->destroy_proxy();
+	}
+	pw_thread_loop_unlock(m_data->loop);
+}
+
+
+// PipeWire run-time settings.
+QString qpwgraph_pipewire::setting ( const QString& key ) const
+{
+	if (m_data == nullptr)
+		return QString();
+
+	pw_thread_loop_lock(m_data->loop);
+	const QString value
+		= (m_data->settings ? m_data->settings->values.value(key) : QString());
+	pw_thread_loop_unlock(m_data->loop);
+
+	return value;
+}
+
+
+void qpwgraph_pipewire::setSetting ( const QString& key, const QString& value )
+{
+	if (m_data == nullptr)
+		return;
+
+	pw_thread_loop_lock(m_data->loop);
+	if (m_data->settings && m_data->settings->p)
+		pw_metadata_set_property(
+			(struct pw_metadata *)m_data->settings->p->proxy, PW_ID_CORE,
+			key.toUtf8().constData(), nullptr, value.toUtf8().constData());
+	pw_thread_loop_unlock(m_data->loop);
+}
+
+
 // Special port-type colors defaults (static).
 void qpwgraph_pipewire::resetPortTypeColors ( qpwgraph_canvas *canvas )
 {
@@ -1812,7 +2069,9 @@ qpwgraph_pipewire::Object *qpwgraph_pipewire::findObject ( uint id ) const
 
 void qpwgraph_pipewire::addObject ( uint id, Object *object )
 {
-	object->create_proxy(this);
+	// Profiling has a cost, so it's only started on demand...
+	if (object->type != Object::Profiler)
+		object->create_proxy(this);
 
 	m_objectids.insert(id, object);
 	m_objects.append(object);
@@ -1839,6 +2098,10 @@ void qpwgraph_pipewire::removeObject ( uint id )
 	else {
 		if (m_data && m_data->metadata == object)
 			m_data->metadata = nullptr;
+		if (m_data && m_data->settings == object)
+			m_data->settings = nullptr;
+		if (m_data && m_data->profiler == object)
+			m_data->profiler = nullptr;
 		delete object;
 	}
 }

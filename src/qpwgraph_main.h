@@ -40,6 +40,7 @@ class qpwgraph_connect;
 class qpwgraph_systray;
 class qpwgraph_thumb;
 class qpwgraph_flow;
+class qpwgraph_stats;
 
 struct qpwgraph_flow_graph;
 
@@ -167,6 +168,7 @@ protected slots:
 	// Main page switching slots.
 	void viewFlowPage();
 	void viewCanvasPage();
+	void viewStatsPage();
 
 	// Help menu slots.
 	void helpAbout();
@@ -301,9 +303,11 @@ private:
 
 	QStackedWidget *m_pages;
 	QToolButton *m_flow_button;
+	QToolButton *m_stats_button;
 	QToolButton *m_canvas_button;
 	QListWidget *m_devices;
 	qpwgraph_flow *m_flow;
+	qpwgraph_stats *m_stats;
 	QButtonGroup *m_flow_types;
 	QLineEdit *m_flow_search;
 	QTimer *m_flow_timer;

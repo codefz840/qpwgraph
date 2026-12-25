@@ -37,6 +37,7 @@
 		<file>images/flowView.svg</file>
 		<file>images/flowPatchbay.svg</file>
 		<file>images/flowSettings.svg</file>
+		<file>images/flowStats.svg</file>
 		<file>images/flowMenu.svg</file>
 	</qresource>
 </RCC>

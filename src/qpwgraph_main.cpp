@@ -35,6 +35,7 @@
 #include "qpwgraph_systray.h"
 #include "qpwgraph_thumb.h"
 #include "qpwgraph_flow.h"
+#include "qpwgraph_stats.h"
 
 #include <pipewire/pipewire.h>
 
@@ -292,6 +293,7 @@ qpwgraph_main::qpwgraph_main (
 		SLOT(changed()));
 
 	setupPages(undo_action, redo_action);
+	m_stats->setPipewire(m_pipewire);
 
 	// Some actions surely need those
 	// shortcuts firmly attached...
@@ -1161,6 +1163,13 @@ void qpwgraph_main::viewCanvasPage (void)
 }
 
 
+void qpwgraph_main::viewStatsPage (void)
+{
+	m_pages->setCurrentIndex(2);
+	updatePage();
+}
+
+
 bool qpwgraph_main::isCanvasPage (void) const
 {
 	return (m_pages->currentIndex() == 1);
@@ -1169,9 +1178,10 @@ bool qpwgraph_main::isCanvasPage (void) const
 
 void qpwgraph_main::updatePage (void)
 {
-	const bool is_canvas = isCanvasPage();
-	m_flow_button->setChecked(!is_canvas);
-	m_canvas_button->setChecked(is_canvas);
+	const int page = m_pages->currentIndex();
+	m_flow_button->setChecked(page == 0);
+	m_canvas_button->setChecked(page == 1);
+	m_stats_button->setChecked(page == 2);
 
 	m_pages->currentWidget()->setFocus();
 
@@ -1246,6 +1256,8 @@ void qpwgraph_main::setupPages ( QAction *undo_action, QAction *redo_action )
 	m_flow_button->setCheckable(true);
 	m_canvas_button = new_button(tr("Node canvas"), ":/images/flowPatchbay.svg");
 	m_canvas_button->setCheckable(true);
+	m_stats_button = new_button(tr("Status"), ":/images/flowStats.svg");
+	m_stats_button->setCheckable(true);
 	QToolButton *settings_button
 		= new_button(tr("Settings"), ":/images/flowSettings.svg");
 
@@ -1279,6 +1291,7 @@ void qpwgraph_main::setupPages ( QAction *undo_action, QAction *redo_action )
 	sidebar_layout->addWidget(new QLabel(tr("Views")));
 	sidebar_layout->addWidget(m_flow_button);
 	sidebar_layout->addWidget(m_canvas_button);
+	sidebar_layout->addWidget(m_stats_button);
 	sidebar_layout->addSpacing(8);
 	sidebar_layout->addWidget(settings_button);
 
@@ -1370,6 +1383,15 @@ void qpwgraph_main::setupPages ( QAction *undo_action, QAction *redo_action )
 	m_pages = new QStackedWidget();
 	m_pages->addWidget(flow_page);
 	m_pages->addWidget(takeCentralWidget());
+	m_stats = new qpwgraph_stats();
+	m_stats->setObjectName("statsPage");
+	m_stats->setStyleSheet(style + "QWidget { background: #262626; }"
+		"QTreeWidget { border: none; alternate-background-color: #2c2c2c; }"
+		"QHeaderView::section { background: #333333; border: none; padding: 5px 8px; }"
+		"QTreeWidget::item { padding: 4px 8px; }"
+		"QTreeWidget::item:selected { background: #454545; color: #ffffff; }"
+		"QComboBox { background: #333333; }");
+	m_pages->addWidget(m_stats);
 	body_layout->addWidget(m_pages, 1);
 	central_layout->addLayout(body_layout, 1);
 	setCentralWidget(central);
@@ -1382,6 +1404,9 @@ void qpwgraph_main::setupPages ( QAction *undo_action, QAction *redo_action )
 	QObject::connect(m_canvas_button,
 		SIGNAL(clicked(bool)),
 		SLOT(viewCanvasPage()));
+	QObject::connect(m_stats_button,
+		SIGNAL(clicked(bool)),
+		SLOT(viewStatsPage()));
 	QObject::connect(settings_button,
 		SIGNAL(clicked(bool)),
 		SLOT(graphOptions()));

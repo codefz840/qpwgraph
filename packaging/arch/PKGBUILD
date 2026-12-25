@@ -1,7 +1,7 @@
 pkgname=qpwgraph
 epoch=1
 pkgver=1.1.0
-pkgrel=4
+pkgrel=5
 pkgdesc='PipeWire Graph Qt GUI Interface (local build with Audio flow UI)'
 arch=(x86_64)
 url='https://github.com/codefz840/qpwgraph'
