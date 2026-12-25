@@ -243,6 +243,13 @@ protected:
 	qpwgraph_item *flowItem() const;
 	void flowRename();
 
+	// Virtual mixes.
+	void flowCreateMix();
+	void flowDestroyMix(uint node_id, const QString& name);
+
+	// Level meters, while there's someone to look at them.
+	void updateLevels();
+
 	void flowContextMenu(QContextMenuEvent *event);
 
 	// Item sect predicate.
@@ -299,6 +306,7 @@ private:
 	qpwgraph_flow *m_flow;
 	QButtonGroup *m_flow_types;
 	QLineEdit *m_flow_search;
+	QTimer *m_flow_timer;
 };
 
 

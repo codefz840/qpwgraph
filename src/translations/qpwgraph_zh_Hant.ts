@@ -133,6 +133,10 @@
         <translation>音量 %1%</translation>
     </message>
     <message>
+        <source>Default</source>
+        <translation>預設</translation>
+    </message>
+    <message>
         <source>Hardware</source>
         <translation>硬體</translation>
     </message>
@@ -988,6 +992,14 @@
         <translation>顯示或隱藏所有連接埠</translation>
     </message>
     <message>
+        <source>New mix...</source>
+        <translation>新增混音...</translation>
+    </message>
+    <message>
+        <source>Create a virtual mix to send channels to</source>
+        <translation>建立虛擬混音，可將通道送入其中</translation>
+    </message>
+    <message>
         <source>Search</source>
         <translation>搜尋</translation>
     </message>
@@ -1004,12 +1016,56 @@
         <translation>名稱（留空則使用預設值）：</translation>
     </message>
     <message>
+        <source>New mix</source>
+        <translation>新增混音</translation>
+    </message>
+    <message>
+        <source>Name:</source>
+        <translation>名稱：</translation>
+    </message>
+    <message>
+        <source>Could not create the mix:
+
+%1</source>
+        <translation>無法建立混音：
+
+%1</translation>
+    </message>
+    <message>
+        <source>Delete mix</source>
+        <translation>刪除混音</translation>
+    </message>
+    <message>
+        <source>Delete the mix &quot;%1&quot; and all its connections?</source>
+        <translation>要刪除混音「%1」及其所有連線嗎？</translation>
+    </message>
+    <message>
+        <source>Could not forget the mix:
+
+%1</source>
+        <translation>無法移除混音的保留設定：
+
+%1</translation>
+    </message>
+    <message>
         <source>Connect to</source>
         <translation>連接到</translation>
     </message>
     <message>
         <source>Connect from</source>
         <translation>連接自</translation>
+    </message>
+    <message>
+        <source>Mute</source>
+        <translation>靜音</translation>
+    </message>
+    <message>
+        <source>Default device</source>
+        <translation>預設裝置</translation>
+    </message>
+    <message>
+        <source>Delete mix...</source>
+        <translation>刪除混音...</translation>
     </message>
     <message>
         <source>Debugging option enabled.</source>
@@ -1550,6 +1606,13 @@ Do you want to save the changes?</source>
     <message>
         <source>Do you want to apply the changes?</source>
         <translation>要套用變更嗎？</translation>
+    </message>
+</context>
+<context>
+    <name>qpwgraph_pipewire</name>
+    <message>
+        <source>Not connected to PipeWire.</source>
+        <translation>尚未連線到 PipeWire。</translation>
     </message>
 </context>
 <context>

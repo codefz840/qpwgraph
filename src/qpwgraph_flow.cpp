@@ -32,6 +32,7 @@
 #include <QWheelEvent>
 
 #include <algorithm>
+#include <cmath>
 
 
 // Color scheme.
@@ -45,12 +46,14 @@ static const QColor InputColor  (0x2b, 0xa8, 0xc4);
 static const QColor MixColor    (0xd9, 0x46, 0xe8);
 static const QColor OutputColor (0x22, 0xb5, 0x7a);
 static const QColor OffPathColor(0x5c, 0x5c, 0x5c);
+static const QColor MuteColor   (0xe8, 0x4d, 0x4d);
 
 // Layout metrics.
 static const int Margin       = 16;
 static const int MinCardWidth = 160;
 static const int CardSpacing  = 8;
 static const int LoopWidth    = 40;
+static const int ControlSize  = 16;
 
 
 //----------------------------------------------------------------------------
@@ -86,6 +89,18 @@ qpwgraph_flow_graph::Column qpwgraph_flow_graph::nodeColumn ( const Node& node )
 }
 
 
+void qpwgraph_flow_graph::Card::setVolume ( float volume, bool muted )
+{
+	this->volume = volume;
+	this->muted = muted;
+
+	detail = (muted ? tr("Muted") : (column == Channels
+		? tr("%1%") : tr("Vol %1%")).arg(qRound(100.0f * volume)));
+	if (is_default)
+		detail += QString(" ") + QChar(0x00b7) + ' ' + tr("Default");
+}
+
+
 qpwgraph_flow_graph qpwgraph_flow_graph::build (
 	QList<Node> nodes, const QList<Link>& links )
 {
@@ -118,6 +133,14 @@ qpwgraph_flow_graph qpwgraph_flow_graph::build (
 		card.icons = node.icons;
 		card.hardware = node.device;
 		card.muted = node.muted;
+		card.id = node.id;
+		card.volume = -1.0f;
+		card.metered = node.media_class.startsWith("Audio/")
+			|| node.media_class == "Stream/Output/Audio";
+		card.device = node.media_class.startsWith("Audio/Sink")
+			|| node.media_class.startsWith("Audio/Source");
+		card.is_default = card.device && node.is_default;
+		card.mix = node.mix;
 
 		if (!node.alias.isEmpty())
 			card.title = node.alias;
@@ -130,15 +153,10 @@ qpwgraph_flow_graph qpwgraph_flow_graph::build (
 		else
 			card.title = node.name;
 
-		if (node.muted)
-			card.detail = tr("Muted");
+		if (node.volume >= 0.0f)
+			card.setVolume(node.volume, node.muted);
 		else
-		if (node.volume >= 0.0f) {
-			const int percent = qRound(100.0f * node.volume);
-			card.detail = (column == Channels
-				? tr("%1%") : tr("Vol %1%")).arg(percent);
-		}
-		else card.detail = node.origin;
+			card.detail = node.origin;
 
 		int index = keys.value(key, -1);
 		if (index < 0) {
@@ -173,6 +191,8 @@ qpwgraph_flow_graph qpwgraph_flow_graph::build (
 			card.detail = (node.device ? tr("Hardware")
 				: node.origin.isEmpty() ? tr("Software") : node.origin);
 			card.muted = false;
+			card.volume = -1.0f;
+			card.metered = false;
 			input = graph.cards.count();
 			keys.insert(input_key, input);
 			graph.cards.append(card);
@@ -477,12 +497,93 @@ QRect qpwgraph_flow::portRect ( int card, const QString& port ) const
 		if (p.key == port) {
 			const int w2 = rect.width() / 2;
 			return QRect(rect.left() + (p.output ? w2 : 0),
-				rect.top() + headerHeight() + row * portHeight(),
+				rect.top() + headerHeight() + controlHeight(card)
+					+ row * portHeight(),
 				w2, portHeight());
 		}
 	}
 
 	return QRect();
+}
+
+
+int qpwgraph_flow::controlHeight ( int card ) const
+{
+	return (m_graph.cards.at(card).volume < 0.0f ? 0 : ControlSize + 6);
+}
+
+
+QRect qpwgraph_flow::muteRect ( int card ) const
+{
+	if (m_graph.cards.at(card).volume < 0.0f)
+		return QRect();
+
+	const QRect& rect = m_rects.at(card);
+	return QRect(rect.left() + 12, rect.top() + headerHeight(),
+		ControlSize, ControlSize);
+}
+
+
+QRect qpwgraph_flow::sliderRect ( int card ) const
+{
+	const QRect& rect = muteRect(card);
+	if (rect.isNull())
+		return QRect();
+
+	return QRect(rect.right() + 14, rect.top(),
+		m_rects.at(card).right() - rect.right() - 28, ControlSize);
+}
+
+
+void qpwgraph_flow::setLevel ( uint node_id, float peak )
+{
+	// Same scale as volume...
+	const float old_level = m_levels.value(node_id, 0.0f);
+	float level = qMax(qMin(1.0f, ::cbrtf(peak)), 0.85f * old_level);
+	if (level < 0.02f)
+		level = 0.0f;
+	if (level == old_level)
+		return;
+
+	m_levels.insert(node_id, level);
+
+	for (int i = 0; i < m_graph.cards.count(); ++i) {
+		const qpwgraph_flow_graph::Card& card = m_graph.cards.at(i);
+		if (card.metered && card.id == node_id) {
+			const QRectF rect(sliderRect(i));
+			viewport()->update(QRectF(m_zoom * rect.topLeft() - offset(),
+				m_zoom * rect.size()).toAlignedRect());
+		}
+	}
+}
+
+
+void qpwgraph_flow::changeVolume ( int card, float volume, bool muted )
+{
+	if (card < 0 || m_graph.cards.at(card).volume < 0.0f)
+		return;
+
+	m_graph.cards[card].setVolume(volume, muted);
+
+	viewport()->update();
+
+	emit volumeRequested(m_graph.cards.at(card).id, volume, muted);
+}
+
+
+void qpwgraph_flow::dragVolume ( const QPoint& pos )
+{
+	const int i = m_graph.findCard(m_volume_drag);
+	if (i < 0)
+		return;
+
+	const QRect& rect = sliderRect(i);
+	if (rect.isNull())
+		return;
+
+	const float volume = qBound(0.0f,
+		float((toLayout(pos).x() - rect.left()) / rect.width()), 1.0f);
+	changeVolume(i, volume, m_graph.cards.at(i).muted);
 }
 
 
@@ -550,8 +651,9 @@ void qpwgraph_flow::updateLayout (void)
 	std::fill(std::begin(bottoms), std::end(bottoms), top);
 
 	m_rects.clear();
-	for (const qpwgraph_flow_graph::Card& card : m_graph.cards) {
-		int height = headerHeight();
+	for (int i = 0; i < m_graph.cards.count(); ++i) {
+		const qpwgraph_flow_graph::Card& card = m_graph.cards.at(i);
+		int height = headerHeight() + controlHeight(i);
 		if (m_ports && card.column != qpwgraph_flow_graph::Inputs) {
 			const int nports = card.ports.count();
 			const int nouts = std::count_if(card.ports.begin(), card.ports.end(),
@@ -616,7 +718,7 @@ QPainterPath qpwgraph_flow::edgePath (
 }
 
 
-void qpwgraph_flow::paintEvent ( QPaintEvent */*event*/ )
+void qpwgraph_flow::paintEvent ( QPaintEvent *event )
 {
 	QPainter painter(viewport());
 	painter.setRenderHint(QPainter::Antialiasing);
@@ -737,6 +839,11 @@ void qpwgraph_flow::paintEvent ( QPaintEvent */*event*/ )
 	for (int i = 0; i < m_graph.cards.count(); ++i) {
 		const qpwgraph_flow_graph::Card& card = m_graph.cards.at(i);
 		const QRect& rect = m_rects.at(i);
+		// Level meters are the only ones to update most of the time...
+		if (!event->region().intersects(QRectF(
+				m_zoom * QRectF(rect).topLeft() - offset(),
+				m_zoom * QRectF(rect).size()).toAlignedRect().adjusted(-8, -8, 8, 8)))
+			continue;
 		const bool on = (!tracing || ups.contains(i) || downs.contains(i))
 			&& (m_search.isEmpty()
 				|| card.title.contains(m_search, Qt::CaseInsensitive));
@@ -763,7 +870,43 @@ void qpwgraph_flow::paintEvent ( QPaintEvent */*event*/ )
 				Qt::ElideRight, text_rect.width()));
 		painter.setPen(DetailColor);
 		painter.setFont(font());
-		painter.drawText(text_rect, Qt::AlignLeft | Qt::AlignBottom, card.detail);
+		painter.drawText(text_rect, Qt::AlignLeft | Qt::AlignBottom,
+			painter.fontMetrics().elidedText(
+				card.detail, Qt::ElideRight, text_rect.width()));
+		if (card.volume >= 0.0f) {
+			const QRect& mute_rect = muteRect(i);
+			QIcon(card.hardware && card.column == qpwgraph_flow_graph::Channels
+				? ":/images/flowInput.svg" : ":/images/flowOutput.svg")
+				.paint(&painter, mute_rect);
+			if (card.muted) {
+				painter.setPen(QPen(MuteColor, 2));
+				painter.drawLine(mute_rect.topLeft(), mute_rect.bottomRight());
+			}
+			// Volume slider goes above, peak level meter below...
+			const QRectF slider_rect(sliderRect(i));
+			const qreal x = slider_rect.left()
+				+ slider_rect.width() * qMin(1.0f, card.volume);
+			QRectF bar(slider_rect.left(), slider_rect.top() + 4,
+				slider_rect.width(), 4);
+			painter.setPen(Qt::NoPen);
+			painter.setBrush(TileColor);
+			painter.drawRoundedRect(bar, 2, 2);
+			if (card.metered)
+				painter.drawRect(bar.translated(0, 8).adjusted(0, 0, 0, -1));
+			const QPointF handle(x, bar.center().y());
+			bar.setRight(x);
+			painter.setBrush(card.muted ? OffPathColor : InputColor);
+			painter.drawRoundedRect(bar, 2, 2);
+			painter.setBrush(card.muted ? DetailColor : TitleColor);
+			painter.drawEllipse(handle, 5, 5);
+			const float level = (card.metered ? m_levels.value(card.id) : 0.0f);
+			if (level > 0.0f) {
+				painter.setBrush(level > 0.97f ? MuteColor : OutputColor);
+				painter.drawRect(QRectF(slider_rect.left(), slider_rect.top() + 12,
+					slider_rect.width() * level, 3));
+			}
+			painter.setPen(DetailColor);
+		}
 		if (m_ports && card.column != qpwgraph_flow_graph::Inputs) {
 			for (const qpwgraph_flow_graph::Port& port : card.ports) {
 				const QRect port_rect = portRect(i, port.key);
@@ -811,9 +954,24 @@ void qpwgraph_flow::mousePressEvent ( QMouseEvent *event )
 {
 	m_drag = Item();
 	m_dragging = false;
+	m_volume_drag.clear();
 
 	if (event->button() != Qt::LeftButton)
 		return;
+
+	const QPoint& pos = toLayout(event->pos()).toPoint();
+	for (int i = 0; i < m_rects.count(); ++i) {
+		const qpwgraph_flow_graph::Card& card = m_graph.cards.at(i);
+		if (muteRect(i).adjusted(-4, -4, 4, 4).contains(pos)) {
+			changeVolume(i, card.volume, !card.muted);
+			return;
+		}
+		if (sliderRect(i).adjusted(-6, -2, 6, 2).contains(pos)) {
+			m_volume_drag = card.key;
+			dragVolume(event->pos());
+			return;
+		}
+	}
 
 	const Item item = itemAt(event->pos());
 	select(item);
@@ -827,6 +985,9 @@ void qpwgraph_flow::mousePressEvent ( QMouseEvent *event )
 
 void qpwgraph_flow::mouseMoveEvent ( QMouseEvent *event )
 {
+	if (!m_volume_drag.isEmpty())
+		dragVolume(event->pos());
+
 	if (m_drag.isEmpty())
 		return;
 
@@ -847,6 +1008,7 @@ void qpwgraph_flow::mouseReleaseEvent ( QMouseEvent *event )
 
 	m_drag = Item();
 	m_dragging = false;
+	m_volume_drag.clear();
 
 	viewport()->update();
 
@@ -925,6 +1087,24 @@ void qpwgraph_flow::keyPressEvent ( QKeyEvent *event )
 		selectCard(m_graph.cards.at(order.at(next)).key);
 		break;
 	}
+	case Qt::Key_Left:
+	case Qt::Key_Right:
+	case Qt::Key_M:
+		if (i >= 0 && !m_selection.isEdge()
+			&& m_graph.cards.at(i).volume >= 0.0f) {
+			const qpwgraph_flow_graph::Card& card = m_graph.cards.at(i);
+			if (event->key() == Qt::Key_M)
+				changeVolume(i, card.volume, !card.muted);
+			else
+			if (event->key() == Qt::Key_Left)
+				changeVolume(i, qMax(0.0f, card.volume - 0.05f), card.muted);
+			else // Leave louder ones alone.
+				changeVolume(i, qMax(card.volume,
+					qMin(1.0f, card.volume + 0.05f)), card.muted);
+			break;
+		}
+		QAbstractScrollArea::keyPressEvent(event);
+		break;
 	default:
 		QAbstractScrollArea::keyPressEvent(event);
 		break;

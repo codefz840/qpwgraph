@@ -74,6 +74,16 @@ int main (void)
 	assert(g.cards.at(card("group:fx")).ports.count() == 3);
 	assert(g.cards.at(card("n4")).muted);
 
+	// Controls belong to the channel, never to its owner.
+	assert(g.cards.at(card("app:App")).volume < 0.0f);
+	assert(!g.cards.at(card("app:App")).metered);
+	assert(g.cards.at(card("n1")).metered);
+	assert(!g.cards.at(card("n8")).metered);
+	Graph::Card louder = g.cards.at(card("n5"));
+	louder.is_default = true;
+	louder.setVolume(0.5f, false);
+	assert(louder.detail.contains("50%") && louder.detail.contains("Default"));
+
 	// Inputs stand for all their channels; monitors are last resort.
 	assert(g.findPorts("app:App", QString(), true).count() == 3);
 	assert(g.findPorts("app:App", QString(), false).isEmpty());

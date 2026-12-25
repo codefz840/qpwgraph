@@ -70,6 +70,8 @@ public:
 		QStringList icons;
 		bool device = false;
 		bool muted = false;
+		bool is_default = false;
+		bool mix = false; // one of our own.
 		float volume = -1.0f; // cubic scale; negative if unknown.
 		QList<Port> ports;
 	};
@@ -86,13 +88,21 @@ public:
 	{
 		QString key;
 		QString node; // key of the node to rename, if any.
+		uint id; // to control the node, if any.
 		Column column;
 		QString title;
 		QString detail;
 		QStringList icons;
 		bool hardware;
 		bool muted;
+		float volume; // negative if there's none to control.
+		bool metered;
+		bool device; // may be the default one.
+		bool is_default;
+		bool mix;
 		QList<Port> ports;
+
+		void setVolume(float volume, bool muted);
 	};
 
 	struct Edge
@@ -163,6 +173,12 @@ public:
 	qreal zoom() const;
 	void zoomFit();
 
+	// Show the peak level of a node, falling slowly.
+	void setLevel(uint node_id, float peak);
+
+	// Change the volume of a card, as if by hand.
+	void changeVolume(int card, float volume, bool muted);
+
 	// Color legend (rich-text).
 	static QString legend();
 
@@ -173,6 +189,8 @@ signals:
 
 	// Port keys, from outputs to inputs.
 	void connectRequested(const QStringList& outs, const QStringList& ins);
+
+	void volumeRequested(uint node_id, float volume, bool muted);
 
 protected:
 
@@ -195,6 +213,13 @@ protected:
 
 	QRect portRect(int card, const QString& port) const;
 
+	// Volume controls, below the card heading.
+	int controlHeight(int card) const;
+	QRect muteRect(int card) const;
+	QRect sliderRect(int card) const;
+
+	void dragVolume(const QPoint& pos);
+
 	QPainterPath edgePath(int from, int to,
 		const qpwgraph_flow_graph::Link *link = nullptr) const;
 
@@ -214,6 +239,11 @@ private:
 	QString m_search;
 	bool m_ports;
 	qreal m_zoom;
+
+	QHash<uint, float> m_levels;
+
+	// Dragging a volume slider.
+	QString m_volume_drag;
 
 	// Dragging a new connection.
 	Item m_drag;

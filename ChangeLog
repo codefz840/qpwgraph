@@ -14,6 +14,10 @@ GIT HEAD
   canvas is now the Node canvas view. All menus are under one single
   button; the old menu-bar and tool-bars are gone.
 
+- Volume, mute and default device control, peak level meters and
+  virtual mixes on the audio flow view; mixes are kept as a PipeWire
+  configuration file (pipewire.conf.d/qpwgraph-mixes.conf).
+
 - Traditional and Simplified Chinese translations, as of the system
   language or as set in Options.
 

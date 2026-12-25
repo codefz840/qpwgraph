@@ -1305,6 +1305,11 @@ void qpwgraph_main::setupPages ( QAction *undo_action, QAction *redo_action )
 	ports_button->setCheckable(true);
 	types_layout->addSpacing(16);
 	types_layout->addWidget(ports_button);
+	QToolButton *mix_button = new QToolButton();
+	mix_button->setText(tr("New mix..."));
+	mix_button->setToolTip(tr("Create a virtual mix to send channels to"));
+	types_layout->addSpacing(16);
+	types_layout->addWidget(mix_button);
 	types_layout->addStretch();
 	m_flow_search = new QLineEdit();
 	m_flow_search->setPlaceholderText(tr("Search"));
@@ -1394,6 +1399,17 @@ void qpwgraph_main::setupPages ( QAction *undo_action, QAction *redo_action )
 		this, [this] { updateFlow(); stabilize(); });
 	QObject::connect(ports_button, &QToolButton::toggled,
 		m_flow, &qpwgraph_flow::setPortsVisible);
+	QObject::connect(mix_button, &QToolButton::clicked,
+		this, &qpwgraph_main::flowCreateMix);
+	QObject::connect(m_flow, &qpwgraph_flow::volumeRequested,
+		this, [this](uint node_id, float volume, bool muted) {
+			if (m_pipewire)
+				m_pipewire->setNodeVolume(node_id, volume, muted);
+		});
+	m_flow_timer = new QTimer(this);
+	QObject::connect(m_flow_timer, &QTimer::timeout,
+		this, &qpwgraph_main::updateLevels);
+	m_flow_timer->start(500);
 	QObject::connect(m_flow_search, &QLineEdit::textChanged,
 		m_flow, &qpwgraph_flow::setSearchText);
 	QObject::connect(m_flow, &qpwgraph_flow::selectionChanged,
@@ -1692,6 +1708,56 @@ void qpwgraph_main::flowRename (void)
 }
 
 
+void qpwgraph_main::flowCreateMix (void)
+{
+	bool ok = false;
+	const QString& name = QInputDialog::getText(this, tr("New mix"),
+		tr("Name:"), QLineEdit::Normal, QString(), &ok).trimmed();
+	if (!ok || name.isEmpty() || m_pipewire == nullptr)
+		return;
+
+	const QString& error = m_pipewire->createMix(name);
+	if (!error.isEmpty())
+		QMessageBox::critical(this, tr("Error"),
+			tr("Could not create the mix:\n\n%1").arg(error));
+}
+
+
+void qpwgraph_main::flowDestroyMix ( uint node_id, const QString& name )
+{
+	if (QMessageBox::question(this, tr("Delete mix"),
+			tr("Delete the mix \"%1\" and all its connections?").arg(name))
+				!= QMessageBox::Yes || m_pipewire == nullptr)
+		return;
+
+	const QString& error = m_pipewire->destroyMix(node_id);
+	if (!error.isEmpty())
+		QMessageBox::critical(this, tr("Error"),
+			tr("Could not forget the mix:\n\n%1").arg(error));
+}
+
+
+void qpwgraph_main::updateLevels (void)
+{
+	if (m_pipewire == nullptr)
+		return;
+
+	QSet<uint> nodes;
+	if (m_flow->isVisible() && !isMinimized()) {
+		for (const qpwgraph_flow_graph::Card& card : m_flow->graph().cards) {
+			if (card.metered && card.volume >= 0.0f)
+				nodes.insert(card.id);
+		}
+	}
+
+	m_pipewire->setMeters(nodes);
+	for (const uint node_id : nodes)
+		m_flow->setLevel(node_id, m_pipewire->meterLevel(node_id));
+
+	m_flow_timer->setInterval(nodes.isEmpty() ? 500 : 50);
+}
+
+
 void qpwgraph_main::flowContextMenu ( QContextMenuEvent *event )
 {
 	if (event->reason() != QContextMenuEvent::Keyboard) {
@@ -1733,6 +1799,31 @@ void qpwgraph_main::flowContextMenu ( QContextMenuEvent *event )
 							output ? keys2 : keys); });
 			}
 			submenu->setEnabled(!submenu->isEmpty());
+		}
+		const int i = graph.findCard(item.card1);
+		if (i >= 0 && m_pipewire) {
+			const qpwgraph_flow_graph::Card card = graph.cards.at(i);
+			if (card.volume >= 0.0f) {
+				QAction *action = menu.addAction(tr("Mute"), this, [=, this] {
+					const int i = m_flow->graph().findCard(card.key);
+					if (i >= 0)
+						m_flow->changeVolume(i,
+							m_flow->graph().cards.at(i).volume, !card.muted);
+				});
+				action->setCheckable(true);
+				action->setChecked(card.muted);
+			}
+			if (card.device) {
+				QAction *action = menu.addAction(tr("Default device"), this,
+					[=, this] { m_pipewire->setDefaultNode(card.id); });
+				action->setCheckable(true);
+				action->setChecked(card.is_default);
+				action->setEnabled(!card.is_default);
+			}
+			if (card.mix)
+				menu.addAction(tr("Delete mix..."), this,
+					[=, this] { flowDestroyMix(card.id, card.title); });
+			menu.addSeparator();
 		}
 	}
 

@@ -28,7 +28,9 @@
 
 #include <QHash>
 
+#include <QHash>
 #include <QMutex>
+#include <QSet>
 
 
 //----------------------------------------------------------------------------
@@ -64,6 +66,21 @@ public:
 	void flowNode(uint node_id,
 		qpwgraph_flow_graph::Node& node2, QSet<uint>& monitors) const;
 
+	// Node volume (cubic scale) and mute control.
+	void setNodeVolume(uint node_id, float volume, bool muted);
+
+	// Make it the default audio output or input device.
+	void setDefaultNode(uint node_id);
+
+	// Virtual mixes, kept for the next time PipeWire starts;
+	// return an error message, if any.
+	QString createMix(const QString& name);
+	QString destroyMix(uint node_id);
+
+	// Peak level metering, for the given nodes only.
+	void setMeters(const QSet<uint>& node_ids);
+	float meterLevel(uint node_id) const;
+
 	// Special port-type colors defaults.
 	static void resetPortTypeColors(qpwgraph_canvas *canvas);
 
@@ -92,6 +109,9 @@ public:
 	struct Node;
 	struct Port;
 	struct Link;
+	struct Device;
+	struct Metadata;
+	struct Meter;
 
 	Data *data() const;
 
@@ -160,6 +180,9 @@ private:
 	// PipeWire object database.
 	QHash<uint, Object *> m_objectids;
 	QList<Object *> m_objects;
+
+	// Peak level meters, by node id.
+	QHash<uint, Meter *> m_meters;
 
 	qpwgraph_node::NodeIds m_recycled_nodes;
 	qpwgraph_port::PortIds m_recycled_ports;
