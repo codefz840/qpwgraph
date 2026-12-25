@@ -29,5 +29,14 @@
 		<file>images/viewZoomReset.png</file>
 		<file>images/viewZoomRange.png</file>
 		<file>images/viewZoomTool.png</file>
+		<file>images/flowInput.svg</file>
+		<file>images/flowOutput.svg</file>
+		<file>images/flowMix.svg</file>
+		<file>images/flowChannel.svg</file>
+		<file>images/flowApp.svg</file>
+		<file>images/flowView.svg</file>
+		<file>images/flowPatchbay.svg</file>
+		<file>images/flowSettings.svg</file>
+		<file>images/flowMenu.svg</file>
 	</qresource>
 </RCC>

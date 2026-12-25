@@ -28,11 +28,13 @@
 #include "qpwgraph_alsamidi.h"
 
 #include "qpwgraph_connect.h"
+#include "qpwgraph_command.h"
 
 #include "qpwgraph_patchbay.h"
 #include "qpwgraph_patchman.h"
 #include "qpwgraph_systray.h"
 #include "qpwgraph_thumb.h"
+#include "qpwgraph_flow.h"
 
 #include <pipewire/pipewire.h>
 
@@ -49,6 +51,9 @@
 #include <QCheckBox>
 
 #include <QHBoxLayout>
+#include <QVBoxLayout>
+#include <QListWidget>
+#include <QStackedWidget>
 #include <QToolButton>
 #include <QLabel>
 #include <QSlider>
@@ -58,6 +63,10 @@
 #include <QColorDialog>
 
 #include <QActionGroup>
+
+#include <QButtonGroup>
+#include <QInputDialog>
+#include <QLineEdit>
 
 #include <QEvent>
 #include <QResizeEvent>
@@ -102,6 +111,42 @@ protected:
 //----------------------------------------------------------------------------
 // qpwgraph_main -- UI wrapper form.
 
+// Default color theme.
+static QPalette darkPalette (void)
+{
+	QPalette pal(QColor(0x33, 0x33, 0x33), QColor(0x26, 0x26, 0x26));
+	pal.setColor(QPalette::Base, QColor(0x1f, 0x1f, 0x1f));
+	pal.setColor(QPalette::AlternateBase, QColor(0x2a, 0x2a, 0x2a));
+	pal.setColor(QPalette::ToolTipBase, QColor(0x33, 0x33, 0x33));
+	pal.setColor(QPalette::ToolTipText, Qt::white);
+	pal.setColor(QPalette::WindowText, QColor(0xf0, 0xf0, 0xf0));
+	pal.setColor(QPalette::Text, QColor(0xf0, 0xf0, 0xf0));
+	pal.setColor(QPalette::ButtonText, QColor(0xf0, 0xf0, 0xf0));
+	pal.setColor(QPalette::PlaceholderText, QColor(0x90, 0x90, 0x90));
+	pal.setColor(QPalette::Highlight, QColor(0x1f, 0x7a, 0x8f));
+	pal.setColor(QPalette::HighlightedText, Qt::white);
+	pal.setColor(QPalette::Link, QColor(0x2b, 0xa8, 0xc4));
+	for (const auto role : { QPalette::WindowText,
+			QPalette::Text, QPalette::ButtonText })
+		pal.setColor(QPalette::Disabled, role, QColor(0x70, 0x70, 0x70));
+	return pal;
+}
+
+
+// Audio flow keys of canvas items.
+static QString flowNodeKey ( const qpwgraph_node *node )
+{
+	return QString("node:%1:%2").arg(node->nodeType()).arg(node->nodeId());
+}
+
+
+static QString flowPortKey ( const qpwgraph_port *port )
+{
+	return QString("%1:%2:%3").arg(flowNodeKey(port->portNode()))
+		.arg(port->portId()).arg(int(port->portMode()));
+}
+
+
 // Constructor.
 qpwgraph_main::qpwgraph_main (
 	QWidget *parent, Qt::WindowFlags wflags )
@@ -126,12 +171,8 @@ qpwgraph_main::qpwgraph_main (
 
 	m_repel_overlapping_nodes = 0;
 
-	m_patchbay_names = new QComboBox(m_ui.patchbayToolbar);
+	m_patchbay_names = new QComboBox();
 	m_patchbay_names->setEditable(false);
-	m_patchbay_names->setMinimumWidth(120);
-	m_patchbay_names->setMaximumWidth(240);
-	m_patchbay_names_tool = m_ui.patchbayToolbar->insertWidget(
-		m_ui.patchbaySaveAction, m_patchbay_names);
 
 	m_systray = nullptr;
 	m_systray_closed = false;
@@ -156,10 +197,6 @@ qpwgraph_main::qpwgraph_main (
 	m_ui.editMenu->insertAction(before, redo_action);
 	m_ui.editMenu->insertSeparator(before);
 
-	before = m_ui.viewCenterAction;
-	m_ui.graphToolbar->insertAction(before, undo_action);
-	m_ui.graphToolbar->insertAction(before, redo_action);
-	m_ui.graphToolbar->insertSeparator(before);
 
 	// Status-bar labels...
 	m_remote_label = new QLabel();
@@ -254,9 +291,10 @@ qpwgraph_main::qpwgraph_main (
 		SIGNAL(changed()),
 		SLOT(changed()));
 
+	setupPages(undo_action, redo_action);
+
 	// Some actions surely need those
 	// shortcuts firmly attached...
-	addAction(m_ui.viewMenubarAction);
 	addAction(m_ui.viewFullscreenAction);
 	addAction(m_ui.editSearchItemAction);
 
@@ -334,33 +372,32 @@ qpwgraph_main::qpwgraph_main (
 	QObject::connect(m_ui.editSelectAllAction,
 		SIGNAL(triggered(bool)),
 		m_ui.graphCanvas, SLOT(selectAll()));
-	QObject::connect(m_ui.editSelectNoneAction,
-		SIGNAL(triggered(bool)),
-		m_ui.graphCanvas, SLOT(selectNone()));
+	QObject::connect(m_ui.editSelectNoneAction, &QAction::triggered, this, [this] {
+		if (isCanvasPage())
+			m_ui.graphCanvas->selectNone();
+		else
+			m_flow->selectCard(QString());
+	});
 	QObject::connect(m_ui.editSelectInvertAction,
 		SIGNAL(triggered(bool)),
 		m_ui.graphCanvas, SLOT(selectInvert()));
 
-	QObject::connect(m_ui.editSearchItemAction,
-		SIGNAL(triggered(bool)),
-		m_ui.graphCanvas, SLOT(searchItem()));
-	QObject::connect(m_ui.editRenameItemAction,
-		SIGNAL(triggered(bool)),
-		m_ui.graphCanvas, SLOT(renameItem()));
+	QObject::connect(m_ui.editSearchItemAction, &QAction::triggered, this, [this] {
+		if (isCanvasPage())
+			m_ui.graphCanvas->searchItem();
+		else
+			m_flow_search->setFocus();
+	});
+	QObject::connect(m_ui.editRenameItemAction, &QAction::triggered, this, [this] {
+		if (isCanvasPage())
+			m_ui.graphCanvas->renameItem();
+		else
+			flowRename();
+	});
 
-	QObject::connect(m_ui.viewMenubarAction,
-		SIGNAL(triggered(bool)),
-		SLOT(viewMenubar(bool)));
 	QObject::connect(m_ui.viewStatusbarAction,
 		SIGNAL(triggered(bool)),
 		SLOT(viewStatusbar(bool)));
-	QObject::connect(m_ui.viewGraphToolbarAction,
-		SIGNAL(triggered(bool)),
-		SLOT(viewGraphToolbar(bool)));
-	QObject::connect(m_ui.viewPatchbayToolbarAction,
-		SIGNAL(triggered(bool)),
-		SLOT(viewPatchbayToolbar(bool)));
-
 	m_thumb_mode = new QActionGroup(this);
 	m_thumb_mode->setExclusive(true);
 	m_thumb_mode->addAction(m_ui.viewThumbviewTopLeftAction);
@@ -391,10 +428,6 @@ qpwgraph_main::qpwgraph_main (
 		SIGNAL(triggered(bool)),
 		SLOT(viewThumbviewAction()));
 
-	QObject::connect(m_ui.viewTextBesideIconsAction,
-		SIGNAL(triggered(bool)),
-		SLOT(viewTextBesideIcons(bool)));
-
 	QObject::connect(m_ui.viewCenterAction,
 		SIGNAL(triggered(bool)),
 		SLOT(viewCenter()));
@@ -402,18 +435,30 @@ qpwgraph_main::qpwgraph_main (
 		SIGNAL(triggered(bool)),
 		SLOT(viewRefresh()));
 
-	QObject::connect(m_ui.viewZoomInAction,
-		SIGNAL(triggered(bool)),
-		m_ui.graphCanvas, SLOT(zoomIn()));
-	QObject::connect(m_ui.viewZoomOutAction,
-		SIGNAL(triggered(bool)),
-		m_ui.graphCanvas, SLOT(zoomOut()));
-	QObject::connect(m_ui.viewZoomFitAction,
-		SIGNAL(triggered(bool)),
-		m_ui.graphCanvas, SLOT(zoomFit()));
-	QObject::connect(m_ui.viewZoomResetAction,
-		SIGNAL(triggered(bool)),
-		m_ui.graphCanvas, SLOT(zoomReset()));
+	QObject::connect(m_ui.viewZoomInAction, &QAction::triggered, this, [this] {
+		if (isCanvasPage())
+			m_ui.graphCanvas->zoomIn();
+		else
+			m_flow->setZoom(m_flow->zoom() + 0.1);
+	});
+	QObject::connect(m_ui.viewZoomOutAction, &QAction::triggered, this, [this] {
+		if (isCanvasPage())
+			m_ui.graphCanvas->zoomOut();
+		else
+			m_flow->setZoom(m_flow->zoom() - 0.1);
+	});
+	QObject::connect(m_ui.viewZoomFitAction, &QAction::triggered, this, [this] {
+		if (isCanvasPage())
+			m_ui.graphCanvas->zoomFit();
+		else
+			m_flow->zoomFit();
+	});
+	QObject::connect(m_ui.viewZoomResetAction, &QAction::triggered, this, [this] {
+		if (isCanvasPage())
+			m_ui.graphCanvas->zoomReset();
+		else
+			m_flow->setZoom(1.0);
+	});
 
 	QObject::connect(m_ui.viewZoomRangeAction,
 		SIGNAL(triggered(bool)),
@@ -508,13 +553,6 @@ qpwgraph_main::qpwgraph_main (
 	QObject::connect(m_ui.helpAboutQtAction,
 		SIGNAL(triggered(bool)),
 		SLOT(helpAboutQt()));
-
-	QObject::connect(m_ui.graphToolbar,
-		SIGNAL(orientationChanged(Qt::Orientation)),
-		SLOT(orientationChanged(Qt::Orientation)));
-	QObject::connect(m_ui.patchbayToolbar,
-		SIGNAL(orientationChanged(Qt::Orientation)),
-		SLOT(orientationChanged(Qt::Orientation)));
 
 	m_ui.graphCanvas->setSearchPlaceholderText(
 		m_ui.editSearchItemAction->statusTip() + QString(3, '.'));
@@ -723,6 +761,12 @@ void qpwgraph_main::updateOptions ( bool prompt )
 					++nrefresh;
 			}
 		}
+		else
+		if (!prompt) {
+			const QPalette& pal = darkPalette();
+			QApplication::setPalette(pal);
+			m_ui.graphCanvas->setPalette(pal);
+		}
 	}
 
 	viewThumbview(m_config->thumbview());
@@ -859,6 +903,8 @@ void qpwgraph_main::patchbayEdit ( bool on )
 {
 	m_ui.graphCanvas->setPatchbayEdit(on);
 
+	updateFlow();
+
 	stabilize();
 }
 
@@ -867,6 +913,8 @@ void qpwgraph_main::patchbayPin (void)
 {
 	m_ui.graphCanvas->patchbayPin();
 
+	updateFlow();
+
 	stabilize();
 }
 
@@ -874,6 +922,8 @@ void qpwgraph_main::patchbayPin (void)
 void qpwgraph_main::patchbayUnpin (void)
 {
 	m_ui.graphCanvas->patchbayUnpin();
+
+	updateFlow();
 
 	stabilize();
 }
@@ -908,30 +958,6 @@ void qpwgraph_main::patchbayManage (void)
 
 
 // View menu slots.
-void qpwgraph_main::viewMenubar ( bool on )
-{
-	m_ui.MenuBar->setVisible(on);
-
-	++m_thumb_update;
-}
-
-
-void qpwgraph_main::viewGraphToolbar ( bool on )
-{
-	m_ui.graphToolbar->setVisible(on);
-
-	++m_thumb_update;
-}
-
-
-void qpwgraph_main::viewPatchbayToolbar ( bool on )
-{
-	m_ui.patchbayToolbar->setVisible(on);
-
-	++m_thumb_update;
-}
-
-
 void qpwgraph_main::viewStatusbar ( bool on )
 {
 	m_ui.StatusBar->setVisible(on);
@@ -997,20 +1023,6 @@ void qpwgraph_main::viewThumbview ( int thumbview )
 }
 
 
-void qpwgraph_main::viewTextBesideIcons ( bool on )
-{
-	if (on) {
-		m_ui.graphToolbar->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-		m_ui.patchbayToolbar->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-	} else {
-		m_ui.graphToolbar->setToolButtonStyle(Qt::ToolButtonIconOnly);
-		m_ui.patchbayToolbar->setToolButtonStyle(Qt::ToolButtonIconOnly);
-	}
-
-	++m_thumb_update;
-}
-
-
 void qpwgraph_main::viewCenter (void)
 {
 	m_ui.graphCanvas->centerView(false);
@@ -1062,6 +1074,7 @@ void qpwgraph_main::viewColorsAction (void)
 		m_ui.graphCanvas->setPortTypeColor(port_type, color);
 		m_ui.graphCanvas->updatePortTypeColors(port_type);
 		updateViewColorsAction(action);
+		updateFlow();
 	}
 }
 
@@ -1076,6 +1089,7 @@ void qpwgraph_main::viewColorsReset (void)
 	m_ui.graphCanvas->updatePortTypeColors();
 
 	updateViewColors();
+	updateFlow();
 }
 
 
@@ -1090,6 +1104,7 @@ void qpwgraph_main::viewSortTypeAction (void)
 	qpwgraph_port::setSortType(sort_type);
 
 	m_ui.graphCanvas->updateNodes();
+	updateFlow();
 }
 
 
@@ -1104,6 +1119,7 @@ void qpwgraph_main::viewSortOrderAction (void)
 	qpwgraph_port::setSortOrder(sort_order);
 
 	m_ui.graphCanvas->updateNodes();
+	updateFlow();
 }
 
 
@@ -1127,6 +1143,610 @@ void qpwgraph_main::viewFullscreen ( bool on )
 		showFullScreen();
 	else
 		showNormal();
+}
+
+
+// Main page switching slots.
+void qpwgraph_main::viewFlowPage (void)
+{
+	m_pages->setCurrentIndex(0);
+	updatePage();
+}
+
+
+void qpwgraph_main::viewCanvasPage (void)
+{
+	m_pages->setCurrentIndex(1);
+	updatePage();
+}
+
+
+bool qpwgraph_main::isCanvasPage (void) const
+{
+	return (m_pages->currentIndex() == 1);
+}
+
+
+void qpwgraph_main::updatePage (void)
+{
+	const bool is_canvas = isCanvasPage();
+	m_flow_button->setChecked(!is_canvas);
+	m_canvas_button->setChecked(is_canvas);
+
+	m_pages->currentWidget()->setFocus();
+
+	++m_thumb_update;
+
+	flowSelectionChanged();
+}
+
+
+// Side-bar and main pages set-up.
+void qpwgraph_main::setupPages ( QAction *undo_action, QAction *redo_action )
+{
+	const auto new_button = [this](const QString& text, const char *icon) {
+		QToolButton *button = new QToolButton();
+		button->setIcon(QIcon(icon));
+		button->setIconSize(QSize(18, 18));
+		button->setText(text);
+		button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+		button->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+		button->setProperty("nav", true);
+		return button;
+	};
+
+	const auto new_action_button = [](QAction *action, bool text = false) {
+		QToolButton *button = new QToolButton();
+		button->setDefaultAction(action);
+		button->setIconSize(QSize(18, 18));
+		if (text)
+			button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+		return button;
+	};
+
+	// Header...
+	QToolButton *menu_button = new QToolButton();
+	menu_button->setIcon(QIcon(":/images/flowMenu.svg"));
+	menu_button->setIconSize(QSize(18, 18));
+	menu_button->setFocusPolicy(Qt::TabFocus);
+	menu_button->setToolTip(tr("Show or hide the side-bar"));
+	menu_button->setAccessibleName(menu_button->toolTip());
+	QLabel *logo = new QLabel();
+	logo->setPixmap(QIcon(":/images/qpwgraph.svg").pixmap(18, 18));
+	QHBoxLayout *header_layout = new QHBoxLayout();
+	header_layout->setContentsMargins(8, 4, 8, 4);
+	header_layout->setSpacing(10);
+	header_layout->addWidget(menu_button);
+	header_layout->addWidget(logo);
+	header_layout->addWidget(new QLabel(PROJECT_NAME));
+	header_layout->addStretch();
+	for (QAction *action : { undo_action, redo_action,
+			m_ui.graphConnectAction, m_ui.graphDisconnectAction,
+			m_ui.viewZoomFitAction, m_ui.viewCenterAction })
+		header_layout->addWidget(new_action_button(action));
+
+	// All the menus, one single button; shortcuts still apply...
+	QMenu *main_menu = new QMenu(this);
+	main_menu->addActions(m_ui.MenuBar->actions());
+	m_ui.MenuBar->hide();
+	QToolButton *main_menu_button = new QToolButton();
+	main_menu_button->setText(QString(3, QChar(0x00b7)));
+	main_menu_button->setToolTip(tr("Menu"));
+	main_menu_button->setAccessibleName(main_menu_button->toolTip());
+	main_menu_button->setMenu(main_menu);
+	main_menu_button->setPopupMode(QToolButton::InstantPopup);
+	header_layout->addWidget(main_menu_button);
+
+	// Side-bar...
+	m_devices = new QListWidget();
+	m_devices->setAccessibleName(tr("Devices"));
+	m_devices->setIconSize(QSize(18, 18));
+	m_devices->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+	m_flow_button = new_button(tr("Audio flow"), ":/images/flowView.svg");
+	m_flow_button->setCheckable(true);
+	m_canvas_button = new_button(tr("Node canvas"), ":/images/flowPatchbay.svg");
+	m_canvas_button->setCheckable(true);
+	QToolButton *settings_button
+		= new_button(tr("Settings"), ":/images/flowSettings.svg");
+
+	QHBoxLayout *patchbay_layout = new QHBoxLayout();
+	patchbay_layout->setSpacing(0);
+	for (QAction *action : {
+			m_ui.patchbayNewAction, m_ui.patchbayOpenAction,
+			m_ui.patchbaySaveAction, m_ui.patchbayEditAction,
+			m_ui.patchbayPinAction, m_ui.patchbayUnpinAction })
+		patchbay_layout->addWidget(new_action_button(action));
+	QHBoxLayout *activated_layout = new QHBoxLayout();
+	activated_layout->setSpacing(0);
+	activated_layout->addWidget(
+		new_action_button(m_ui.patchbayActivatedAction, true));
+	activated_layout->addWidget(
+		new_action_button(m_ui.patchbayExclusiveAction, true));
+	m_patchbay_names->setAccessibleName(tr("Patchbay"));
+	m_patchbay_names->setSizeAdjustPolicy(
+		QComboBox::AdjustToMinimumContentsLengthWithIcon);
+
+	QWidget *sidebar = new QWidget();
+	sidebar->setFixedWidth(200);
+	QVBoxLayout *sidebar_layout = new QVBoxLayout(sidebar);
+	sidebar_layout->setContentsMargins(6, 4, 6, 8);
+	sidebar_layout->addWidget(new QLabel(tr("Devices")));
+	sidebar_layout->addWidget(m_devices, 1);
+	sidebar_layout->addWidget(new QLabel(tr("Patchbay")));
+	sidebar_layout->addWidget(m_patchbay_names);
+	sidebar_layout->addLayout(patchbay_layout);
+	sidebar_layout->addLayout(activated_layout);
+	sidebar_layout->addWidget(new QLabel(tr("Views")));
+	sidebar_layout->addWidget(m_flow_button);
+	sidebar_layout->addWidget(m_canvas_button);
+	sidebar_layout->addSpacing(8);
+	sidebar_layout->addWidget(settings_button);
+
+	// Audio flow page...
+	m_flow = new qpwgraph_flow();
+	QLabel *legend = new QLabel(qpwgraph_flow::legend());
+	legend->setObjectName("flowLegend");
+	QHBoxLayout *types_layout = new QHBoxLayout();
+	types_layout->setContentsMargins(16, 8, 16, 0);
+	types_layout->setSpacing(4);
+	m_flow_types = new QButtonGroup(this);
+	const QStringList types({ tr("Audio"), tr("MIDI"), tr("Video"), tr("All") });
+	for (int i = 0; i < types.count(); ++i) {
+		QToolButton *button = new QToolButton();
+		button->setText(types.at(i));
+		button->setCheckable(true);
+		m_flow_types->addButton(button, i);
+		types_layout->addWidget(button);
+	}
+	m_flow_types->button(0)->setChecked(true);
+	QToolButton *ports_button = new QToolButton();
+	ports_button->setText(tr("Ports"));
+	ports_button->setToolTip(tr("Show or hide all ports"));
+	ports_button->setCheckable(true);
+	types_layout->addSpacing(16);
+	types_layout->addWidget(ports_button);
+	types_layout->addStretch();
+	m_flow_search = new QLineEdit();
+	m_flow_search->setPlaceholderText(tr("Search"));
+	m_flow_search->setClearButtonEnabled(true);
+	m_flow_search->setMaximumWidth(200);
+	types_layout->addWidget(m_flow_search);
+	QWidget *types_bar = new QWidget();
+	types_bar->setLayout(types_layout);
+
+	QWidget *flow_page = new QWidget();
+	flow_page->setFocusProxy(m_flow);
+	QVBoxLayout *flow_layout = new QVBoxLayout(flow_page);
+	flow_layout->setContentsMargins(0, 0, 0, 0);
+	flow_layout->setSpacing(0);
+	flow_layout->addWidget(types_bar);
+	flow_layout->addWidget(m_flow, 1);
+	flow_layout->addWidget(legend);
+
+	QWidget *header = new QWidget();
+	header->setLayout(header_layout);
+
+	// Always dark, whatever the current color theme...
+	const QString style(
+		"QWidget { background: #1f1f1f; color: #f0f0f0; }"
+		"QWidget:disabled { color: #707070; }"
+		"QToolButton { border: none; border-radius: 4px; padding: 5px; }"
+		"QToolButton::menu-indicator { image: none; }"
+		"QToolButton:hover, QToolButton:focus,"
+		" QListWidget::item:hover { background: #2c2c2c; }"
+		"QToolButton:checked { background: #2b5661; color: #ffffff; }"
+		"QToolButton[nav=\"true\"], QListWidget::item {"
+		" border-left: 3px solid transparent; border-radius: 4px; padding: 5px; }"
+		"QToolButton[nav=\"true\"]:checked, QListWidget::item:selected {"
+		" background: #333333; color: #ffffff; border-left-color: #2ba8c4; }"
+		"QListWidget { border: none; outline: none; }"
+		"QComboBox, QLineEdit { background: #333333; border: none;"
+		" border-radius: 4px; padding: 5px; }"
+		"QComboBox QAbstractItemView { background: #333333; }"
+		"QLabel { padding: 5px 4px; }");
+	header->setStyleSheet(style);
+	sidebar->setStyleSheet(style);
+	types_bar->setStyleSheet(style + "QWidget { background: #262626; }"
+		"QToolButton { background: #333333; padding: 5px 10px; }"
+		"QToolButton:checked { background: #2b5661; }"
+		"QLineEdit { background: #333333; }");
+	legend->setStyleSheet(
+		"#flowLegend { background: #262626; color: #c0c0c0; padding: 8px 16px; }");
+
+	// Put it all together...
+	QWidget *central = new QWidget();
+	QVBoxLayout *central_layout = new QVBoxLayout(central);
+	central_layout->setContentsMargins(0, 0, 0, 0);
+	central_layout->setSpacing(0);
+	central_layout->addWidget(header);
+	QHBoxLayout *body_layout = new QHBoxLayout();
+	body_layout->setSpacing(0);
+	body_layout->addWidget(sidebar);
+	m_pages = new QStackedWidget();
+	m_pages->addWidget(flow_page);
+	m_pages->addWidget(takeCentralWidget());
+	body_layout->addWidget(m_pages, 1);
+	central_layout->addLayout(body_layout, 1);
+	setCentralWidget(central);
+
+	QObject::connect(menu_button, &QToolButton::clicked,
+		sidebar, [sidebar] { sidebar->setVisible(sidebar->isHidden()); });
+	QObject::connect(m_flow_button,
+		SIGNAL(clicked(bool)),
+		SLOT(viewFlowPage()));
+	QObject::connect(m_canvas_button,
+		SIGNAL(clicked(bool)),
+		SLOT(viewCanvasPage()));
+	QObject::connect(settings_button,
+		SIGNAL(clicked(bool)),
+		SLOT(graphOptions()));
+	const auto trace_device = [this](QListWidgetItem *item) {
+		viewFlowPage();
+		const QString key = item->data(Qt::UserRole).toString();
+		if (m_flow->graph().findCard(key) < 0)
+			m_flow_types->button(FlowAll)->click(); // other media type.
+		m_flow->selectCard(key);
+	};
+	QObject::connect(m_devices, &QListWidget::itemClicked, this, trace_device);
+	QObject::connect(m_devices, &QListWidget::itemActivated, this, trace_device);
+
+	QObject::connect(m_flow_types, &QButtonGroup::idClicked,
+		this, [this] { updateFlow(); stabilize(); });
+	QObject::connect(ports_button, &QToolButton::toggled,
+		m_flow, &qpwgraph_flow::setPortsVisible);
+	QObject::connect(m_flow_search, &QLineEdit::textChanged,
+		m_flow, &qpwgraph_flow::setSearchText);
+	QObject::connect(m_flow, &qpwgraph_flow::selectionChanged,
+		this, &qpwgraph_main::flowSelectionChanged);
+	QObject::connect(m_flow, &qpwgraph_flow::connectRequested,
+		this, &qpwgraph_main::flowConnect);
+	QObject::connect(m_flow, &qpwgraph_flow::zoomChanged,
+		this, &qpwgraph_main::stabilize);
+
+	m_flow_button->setChecked(true);
+	m_flow->setFocus();
+}
+
+
+// Get the whole canvas graph into flow columns, by media type.
+qpwgraph_flow_graph qpwgraph_main::flowGraph ( int flow_type ) const
+{
+	const qpwgraph_canvas *canvas = m_ui.graphCanvas;
+
+	const auto is_type = [flow_type](uint port_type) {
+		switch (flow_type) {
+		case FlowAudio:
+			return port_type == qpwgraph_pipewire::audioPortType();
+		case FlowMidi:
+			return port_type == qpwgraph_pipewire::midiPortType()
+			#ifdef CONFIG_ALSA_MIDI
+				|| qpwgraph_alsamidi::isPortType(port_type)
+			#endif
+				;
+		case FlowVideo:
+			return port_type == qpwgraph_pipewire::videoPortType();
+		default:
+			return true;
+		}
+	};
+
+	QList<qpwgraph_flow_graph::Node> nodes;
+	QList<qpwgraph_flow_graph::Link> links;
+	QHash<QString, int> keys;
+
+	for (const qpwgraph_node *node : canvas->nodes()) {
+		qpwgraph_flow_graph::Node node2;
+		node2.key = flowNodeKey(node);
+		node2.id = node->nodeId();
+		node2.name = node->nodeName();
+		if (node->nodeTitle() != node->nodeNameLabel())
+			node2.alias = node->nodeTitle();
+		QSet<uint> monitors;
+		if (qpwgraph_pipewire::isNodeType(node->nodeType()))
+			m_pipewire->flowNode(node->nodeId(), node2, monitors);
+		else
+			node2.origin = tr("ALSA MIDI");
+		for (const qpwgraph_port *port : node->ports()) {
+			if (!is_type(port->portType()))
+				continue;
+			qpwgraph_flow_graph::Port port2;
+			port2.key = flowPortKey(port);
+			port2.name = port->portTitle();
+			if (port2.name == port->portNameLabel()) // not an alias.
+				port2.name.remove(0, port2.name.lastIndexOf(':') + 1);
+			port2.output = port->isOutput();
+			port2.monitor = monitors.contains(port->portId());
+			port2.type = port->portType();
+			port2.color = port->background();
+			node2.ports.append(port2);
+			if (!port->isOutput())
+				continue;
+			for (const qpwgraph_connect *connect : port->connects()) {
+				const qpwgraph_port *port1 = connect->port1();
+				const qpwgraph_port *port3
+					= (port1 == port ? connect->port2() : port1);
+				if (port3)
+					links.append(qpwgraph_flow_graph::Link {
+						port2.key, flowPortKey(port3), connect->isDimmed() });
+			}
+		}
+		if (node2.ports.isEmpty())
+			continue;
+		// Devices may have a node of their own for monitor ports...
+		const int index = keys.value(node2.key, -1);
+		if (index < 0) {
+			keys.insert(node2.key, nodes.count());
+			nodes.append(node2);
+		} else {
+			nodes[index].ports.append(node2.ports);
+			if (nodes.at(index).alias.isEmpty())
+				nodes[index].alias = node2.alias;
+		}
+	}
+
+	return qpwgraph_flow_graph::build(nodes, links);
+}
+
+
+// Refresh the audio flow page and the devices list.
+void qpwgraph_main::updateFlow (void)
+{
+	if (m_pipewire == nullptr)
+		return;
+
+	const qpwgraph_flow_graph& graph = flowGraph(FlowAll);
+	m_flow->setGraph(m_flow_types->checkedId() == FlowAll
+		? graph : flowGraph(m_flow_types->checkedId()));
+
+	const QListWidgetItem *current = m_devices->currentItem();
+	const QString key
+		= (current ? current->data(Qt::UserRole).toString() : QString());
+	m_devices->clear();
+	for (const auto column : {
+			qpwgraph_flow_graph::Inputs, qpwgraph_flow_graph::Outputs }) {
+		const QIcon icon(column == qpwgraph_flow_graph::Inputs
+			? ":/images/flowInput.svg" : ":/images/flowOutput.svg");
+		for (const qpwgraph_flow_graph::Card& card : graph.cards) {
+			if (!card.hardware || card.column != column)
+				continue;
+			QListWidgetItem *item
+				= new QListWidgetItem(icon, card.title, m_devices);
+			item->setData(Qt::UserRole, card.key);
+			item->setToolTip(card.title);
+			if (card.key == key)
+				m_devices->setCurrentItem(item);
+		}
+	}
+
+	flowSelectionChanged();
+}
+
+
+// Whatever is selected on the flow gets its connections selected on the
+// canvas, so that all the disconnect, pin and unpin actions apply to them.
+void qpwgraph_main::flowSelectionChanged (void)
+{
+	if (!isCanvasPage()) {
+		qpwgraph_canvas *canvas = m_ui.graphCanvas;
+		canvas->clearSelection();
+		const qpwgraph_flow::Item& item = m_flow->selection();
+		QSet<QString> outs, ins;
+		if (item.isEdge()) {
+			const qpwgraph_flow_graph& graph = m_flow->graph();
+			for (const qpwgraph_flow_graph::Edge& edge : graph.edges) {
+				if (graph.cards.at(edge.from).key != item.card1
+					|| graph.cards.at(edge.to).key != item.card2)
+					continue;
+				for (const qpwgraph_flow_graph::Link& link : edge.links) {
+					if (item.port1.isEmpty() || (item.port1 == link.port1
+							&& item.port2 == link.port2)) {
+						outs.insert(link.port1);
+						ins.insert(link.port2);
+					}
+				}
+			}
+		} else {
+			for (const bool output : { false, true }) {
+				for (const auto& port : m_flow->graph().findPorts(
+						item.card1, item.port1, output))
+					(output ? outs : ins).insert(port.key);
+			}
+		}
+		foreach (QGraphicsItem *item2, canvas->scene()->items()) {
+			if (item2->type() != qpwgraph_connect::Type)
+				continue;
+			const qpwgraph_connect *connect
+				= static_cast<qpwgraph_connect *> (item2);
+			const qpwgraph_port *port1 = connect->port1();
+			const qpwgraph_port *port2 = connect->port2();
+			if (port1 == nullptr || port2 == nullptr)
+				continue;
+			if (port1->isInput())
+				std::swap(port1, port2);
+			const bool has_out = outs.contains(flowPortKey(port1));
+			const bool has_in = ins.contains(flowPortKey(port2));
+			if (item.isEdge() ? has_out && has_in : has_out || has_in)
+				item2->setSelected(true);
+		}
+	}
+
+	stabilize();
+}
+
+
+// Connect ports as given by the flow, one pair of nodes at a time.
+void qpwgraph_main::flowConnect (
+	const QStringList& outs, const QStringList& ins )
+{
+	qpwgraph_canvas *canvas = m_ui.graphCanvas;
+
+	const auto find_ports = [canvas](const QStringList& keys) {
+		QList<QList<qpwgraph_port *>> nodes;
+		for (const qpwgraph_node *node : canvas->nodes()) {
+			QList<qpwgraph_port *> ports;
+			for (qpwgraph_port *port : node->ports()) {
+				if (keys.contains(flowPortKey(port)))
+					ports.append(port);
+			}
+			if (!ports.isEmpty())
+				nodes.append(ports);
+		}
+		return nodes;
+	};
+
+	const auto connected = [](
+		const qpwgraph_port *port, const QList<qpwgraph_port *>& ports ) {
+		return std::any_of(ports.begin(), ports.end(),
+			[port](qpwgraph_port *port2) { return port->findConnect(port2); });
+	};
+
+	// Leave alone what is already connected...
+	QList<QList<qpwgraph_port *>> pairs;
+	const auto& nodes2 = find_ports(ins);
+	for (const auto& ports1 : find_ports(outs)) {
+		for (const auto& ports2 : nodes2) {
+			QList<qpwgraph_port *> ports;
+			for (qpwgraph_port *port : ports1) {
+				if (!connected(port, ports2))
+					ports.append(port);
+			}
+			const int nouts = ports.count();
+			for (qpwgraph_port *port : ports2) {
+				if (!connected(port, ports1))
+					ports.append(port);
+			}
+			if (nouts > 0 && ports.count() > nouts)
+				pairs.append(ports);
+		}
+	}
+
+	if (pairs.isEmpty())
+		return;
+
+	canvas->commands()->beginMacro(tr("Connect"));
+	for (const auto& ports : pairs) {
+		canvas->clearSelection();
+		for (qpwgraph_port *port : ports)
+			port->setSelected(true);
+		canvas->connectItems();
+	}
+	canvas->commands()->endMacro();
+
+	flowSelectionChanged();
+}
+
+
+// The one canvas node or port that is selected on the flow, if any.
+qpwgraph_item *qpwgraph_main::flowItem (void) const
+{
+	const qpwgraph_flow::Item& item = m_flow->selection();
+	const int i = m_flow->graph().findCard(item.card1);
+	if (i < 0 || item.isEdge())
+		return nullptr;
+
+	const QString& node_key = m_flow->graph().cards.at(i).node;
+	qpwgraph_node *found = nullptr;
+	for (qpwgraph_node *node : m_ui.graphCanvas->nodes()) {
+		if (!item.port1.isEmpty()) {
+			for (qpwgraph_port *port : node->ports()) {
+				if (flowPortKey(port) == item.port1)
+					return port;
+			}
+		}
+		else
+		if (flowNodeKey(node) == node_key) {
+			// Already renamed goes first, then other than monitors...
+			if (node->nodeTitle() != node->nodeNameLabel())
+				return node;
+			if (found == nullptr || found->nodeMode() == qpwgraph_item::Duplex)
+				found = node;
+		}
+	}
+
+	return found;
+}
+
+
+void qpwgraph_main::flowRename (void)
+{
+	const auto find_title = [](const qpwgraph_item *item) {
+		return (item->type() == qpwgraph_node::Type
+			? static_cast<const qpwgraph_node *> (item)->nodeTitle()
+			: static_cast<const qpwgraph_port *> (item)->portTitle());
+	};
+
+	qpwgraph_item *item = flowItem();
+	if (item == nullptr)
+		return;
+
+	bool ok = false;
+	const QString& name = QInputDialog::getText(this, tr("Rename"),
+		tr("Name (leave empty for default):"),
+		QLineEdit::Normal, find_title(item), &ok);
+
+	// The graph might have changed in the meantime...
+	item = flowItem();
+	if (ok && item && name != find_title(item))
+		m_ui.graphCanvas->commands()->push(
+			new qpwgraph_rename_command(m_ui.graphCanvas, item, name));
+}
+
+
+void qpwgraph_main::flowContextMenu ( QContextMenuEvent *event )
+{
+	if (event->reason() != QContextMenuEvent::Keyboard) {
+		const QPoint& pos = m_flow->viewport()->mapFromGlobal(event->globalPos());
+		if (!m_flow->viewport()->rect().contains(pos))
+			return;
+		m_flow->select(m_flow->itemAt(pos));
+	}
+
+	QMenu menu(this);
+
+	// Connect to any other card with matching port types...
+	const qpwgraph_flow::Item item = m_flow->selection();
+	if (!item.isEmpty() && !item.isEdge()) {
+		const qpwgraph_flow_graph& graph = m_flow->graph();
+		for (const bool output : { true, false }) {
+			QStringList keys;
+			QSet<uint> types;
+			for (const auto& port : graph.findPorts(item.card1, item.port1, output)) {
+				keys.append(port.key);
+				types.insert(port.type);
+			}
+			if (keys.isEmpty())
+				continue;
+			QMenu *submenu = menu.addMenu(output
+				? tr("Connect to") : tr("Connect from"));
+			for (const qpwgraph_flow_graph::Card& card : graph.cards) {
+				if (card.key == item.card1
+					|| card.column == qpwgraph_flow_graph::Inputs)
+					continue;
+				QStringList keys2;
+				for (const auto& port : graph.findPorts(card.key, QString(), !output)) {
+					if (types.contains(port.type))
+						keys2.append(port.key);
+				}
+				if (!keys2.isEmpty())
+					submenu->addAction(QString(card.title).replace('&', "&&"), this,
+						[=, this] { flowConnect(output ? keys : keys2,
+							output ? keys2 : keys); });
+			}
+			submenu->setEnabled(!submenu->isEmpty());
+		}
+	}
+
+	menu.addAction(m_ui.graphDisconnectAction);
+	if (m_ui.graphCanvas->isPatchbayEdit()) {
+		menu.addAction(m_ui.patchbayPinAction);
+		menu.addAction(m_ui.patchbayUnpinAction);
+	}
+	menu.addSeparator();
+	menu.addActions(m_ui.editMenu->actions());
+	menu.addSeparator();
+	menu.addMenu(m_ui.viewZoomMenu);
+
+	menu.exec(event->globalPos());
 }
 
 
@@ -1215,7 +1835,11 @@ void qpwgraph_main::thumbviewContextMenu ( const QPoint& pos )
 
 void qpwgraph_main::zoomValueChanged ( int zoom_value )
 {
-	m_ui.graphCanvas->setZoom(0.01 * qreal(zoom_value));
+	const qreal zoom = 0.01 * qreal(zoom_value);
+	if (isCanvasPage())
+		m_ui.graphCanvas->setZoom(zoom);
+	else
+		m_flow->setZoom(zoom);
 }
 
 
@@ -1375,6 +1999,8 @@ void qpwgraph_main::renamed ( qpwgraph_item *item, const QString& name )
 	qpwgraph_sect *sect = item_sect(item);
 	if (sect)
 		sect->renameItem(item, name);
+
+	updateFlow();
 }
 
 
@@ -1429,6 +2055,7 @@ void qpwgraph_main::refresh (void)
 		qpwgraph_patchbay *patchbay = m_ui.graphCanvas->patchbay();
 		if (patchbay && patchbay->isActivated())
 			patchbay->scan();
+		updateFlow();
 		stabilize();
 	}
 	else
@@ -1470,7 +2097,10 @@ void qpwgraph_main::stabilize (void)
 	if (m_systray) m_systray->setToolTip(title);
 #endif
 
-	m_ui.graphConnectAction->setEnabled(canvas->canConnect());
+	const bool is_canvas = isCanvasPage();
+	const qpwgraph_flow::Item& flow_item = m_flow->selection();
+
+	m_ui.graphConnectAction->setEnabled(is_canvas && canvas->canConnect());
 	m_ui.graphDisconnectAction->setEnabled(canvas->canDisconnect());
 
 	m_ui.patchbayExclusiveAction->setEnabled(is_activated);
@@ -1481,14 +2111,25 @@ void qpwgraph_main::stabilize (void)
 
 	m_ui.patchbayManageAction->setEnabled(!canvas->isPatchbayEmpty());
 
-	m_ui.editSelectNoneAction->setEnabled(
-		!canvas->scene()->selectedItems().isEmpty());
+	m_ui.editSelectNoneAction->setEnabled(is_canvas
+		? !canvas->scene()->selectedItems().isEmpty()
+		: !flow_item.isEmpty());
 	m_ui.editSearchItemAction->setEnabled(
 		canvas->canSearchItem());
-	m_ui.editRenameItemAction->setEnabled(
-		canvas->canRenameItem());
+	m_ui.editRenameItemAction->setEnabled(is_canvas
+		? canvas->canRenameItem()
+		: flowItem() != nullptr);
 
-	m_ui.viewArrangeNodesAction->setEnabled(canvas->canArrangeNodes());
+	m_ui.viewArrangeNodesAction->setEnabled(
+		is_canvas && canvas->canArrangeNodes());
+
+	// These are all about free-form canvas layout...
+	m_ui.editSelectAllAction->setEnabled(is_canvas);
+	m_ui.editSelectInvertAction->setEnabled(is_canvas);
+	m_ui.viewThumbviewMenu->setEnabled(is_canvas);
+	m_ui.viewZoomRangeAction->setEnabled(is_canvas);
+	m_ui.viewRepelOverlappingNodesAction->setEnabled(is_canvas);
+	m_ui.viewConnectThroughNodesAction->setEnabled(is_canvas);
 
 #if 0
 	const QRectF& outter_rect
@@ -1502,8 +2143,8 @@ void qpwgraph_main::stabilize (void)
 #else
 	const bool is_contained = true;
 #endif
-	const qreal zoom = canvas->zoom();
-	m_ui.viewCenterAction->setEnabled(is_contained);
+	const qreal zoom = (is_canvas ? canvas->zoom() : m_flow->zoom());
+	m_ui.viewCenterAction->setEnabled(is_canvas && is_contained);
 	m_ui.viewZoomInAction->setEnabled(zoom < 1.9);
 	m_ui.viewZoomOutAction->setEnabled(zoom > 0.1);
 	m_ui.viewZoomFitAction->setEnabled(is_contained);
@@ -1530,24 +2171,6 @@ void qpwgraph_main::stabilize (void)
 		m_status_label->setText(tr("MOD"));
 	else
 		m_status_label->clear();
-}
-
-
-// Tool-bar orientation change slot.
-void qpwgraph_main::orientationChanged ( Qt::Orientation orientation )
-{
-	QToolBar *toolbar = qobject_cast<QToolBar *> (sender());
-	if (toolbar == nullptr)
-		return;
-
-	if (toolbar == m_ui.patchbayToolbar && m_patchbay_names_tool)
-		m_patchbay_names_tool->setVisible(orientation == Qt::Horizontal);
-
-	if (m_config->isTextBesideIcons() && orientation == Qt::Horizontal) {
-		toolbar->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-	} else {
-		toolbar->setToolButtonStyle(Qt::ToolButtonIconOnly);
-	}
 }
 
 
@@ -1723,6 +2346,11 @@ bool qpwgraph_main::patchbayQueryQuit (void)
 // Context-menu event handler.
 void qpwgraph_main::contextMenuEvent ( QContextMenuEvent *event )
 {
+	if (!isCanvasPage()) {
+		flowContextMenu(event);
+		return;
+	}
+
 	m_ui.graphCanvas->clear();
 
 	stabilize();
@@ -1920,6 +2548,7 @@ void qpwgraph_main::updatePatchbayNames (void)
 	m_patchbay_names->setCurrentIndex(0);
 	m_patchbay_names->blockSignals(is_blocked);
 
+	updateFlow();
 	stabilize();
 }
 
@@ -1974,12 +2603,8 @@ void qpwgraph_main::restoreState (void)
 		m_ui.graphCanvas->setPatchbayAutoDisconnect(is_autodisconnect);
 	}
 
-	m_ui.viewMenubarAction->setChecked(m_config->isMenubar());
-	m_ui.viewGraphToolbarAction->setChecked(m_config->isToolbar());
-	m_ui.viewPatchbayToolbarAction->setChecked(m_config->isPatchbayToolbar());
 	m_ui.viewStatusbarAction->setChecked(m_config->isStatusbar());
 
-	m_ui.viewTextBesideIconsAction->setChecked(m_config->isTextBesideIcons());
 	m_ui.viewZoomRangeAction->setChecked(m_config->isZoomRange());
 	m_ui.viewRepelOverlappingNodesAction->setChecked(m_config->isRepelOverlappingNodes());
 	m_ui.viewConnectThroughNodesAction->setChecked(m_config->isConnectThroughNodes());
@@ -2013,14 +2638,10 @@ void qpwgraph_main::restoreState (void)
 		break;
 	}
 
-	viewMenubar(m_config->isMenubar());
-	viewGraphToolbar(m_config->isToolbar());
-	viewPatchbayToolbar(m_config->isPatchbayToolbar());
 	viewStatusbar(m_config->isStatusbar());
 
 //	viewThumbview(m_config->thumbview()); -- postponed to updateOptions()...
 
-	viewTextBesideIcons(m_config->isTextBesideIcons());
 	viewZoomRange(m_config->isZoomRange());
 	viewRepelOverlappingNodes(m_config->isRepelOverlappingNodes());
 	viewConnectThroughNodes(m_config->isConnectThroughNodes());
@@ -2040,7 +2661,6 @@ void qpwgraph_main::saveState (void)
 
 	m_config->setThumbview(m_thumb ? m_thumb->position() : qpwgraph_thumb::None);
 
-	m_config->setTextBesideIcons(m_ui.viewTextBesideIconsAction->isChecked());
 	m_config->setZoomRange(m_ui.viewZoomRangeAction->isChecked());
 	m_config->setSortType(int(qpwgraph_port::sortType()));
 	m_config->setSortOrder(int(qpwgraph_port::sortOrder()));
@@ -2048,10 +2668,7 @@ void qpwgraph_main::saveState (void)
 	m_config->setConnectThroughNodes(m_ui.viewConnectThroughNodesAction->isChecked());
 	m_config->setArrangeAlgorithm(int(m_ui.graphCanvas->arrangeAlgorithm()));
 
-	m_config->setStatusbar(m_ui.StatusBar->isVisible());
-	m_config->setToolbar(m_ui.graphToolbar->isVisible());
-	m_config->setPatchbayToolbar(m_ui.patchbayToolbar->isVisible());
-	m_config->setMenubar(m_ui.MenuBar->isVisible());
+	m_config->setStatusbar(m_ui.viewStatusbarAction->isChecked());
 
 	m_config->setPatchbayAutoPin(m_ui.patchbayAutoPinAction->isChecked());
 	m_config->setPatchbayAutoDisconnect(m_ui.patchbayAutoDisconnectAction->isChecked());

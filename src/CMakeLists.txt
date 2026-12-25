@@ -34,6 +34,7 @@ set (HEADERS
   qpwgraph_main.h
   qpwgraph_options.h
   qpwgraph_palette.h
+  qpwgraph_flow.h
 )
 
 set (SOURCES
@@ -57,6 +58,7 @@ set (SOURCES
   qpwgraph_main.cpp
   qpwgraph_options.cpp
   qpwgraph_palette.cpp
+  qpwgraph_flow.cpp
 )
 
 set (FORMS
@@ -69,11 +71,26 @@ set (RESOURCES
   qpwgraph.qrc
 )
 
+# To update from sources: lupdate src -no-obsolete -locations none -ts src/translations/*.ts
+set (TRANSLATIONS
+  translations/qpwgraph_zh_Hans.ts
+  translations/qpwgraph_zh_Hant.ts
+)
+if (QT_VERSION_MAJOR EQUAL 6)
+  qt6_add_translation (QM_FILES ${TRANSLATIONS})
+else ()
+  qt5_add_translation (QM_FILES ${TRANSLATIONS})
+endif ()
+configure_file (translations/translations.qrc
+  ${CMAKE_CURRENT_BINARY_DIR}/translations.qrc COPYONLY)
+
 add_executable (${PROJECT_NAME}
   ${HEADERS}
   ${SOURCES}
   ${FORMS}
   ${RESOURCES}
+  ${QM_FILES}
+  ${CMAKE_CURRENT_BINARY_DIR}/translations.qrc
 )
 
 # Add some debugger flags.
@@ -133,3 +150,11 @@ install (FILES mimetypes/org.rncbc.${PROJECT_NAME}.application-x-${PROJECT_NAME}
 install (FILES man1/${PROJECT_NAME}.1
   DESTINATION ${CMAKE_INSTALL_MANDIR}/man1)
 
+option (BUILD_TESTING "Build self-checks (default=no)" 0)
+if (BUILD_TESTING)
+  enable_testing ()
+  add_executable (flow_test ../tests/flow_test.cpp qpwgraph_flow.cpp qpwgraph_flow.h)
+  target_link_libraries (flow_test PRIVATE Qt${QT_VERSION_MAJOR}::Widgets)
+  set_target_properties (flow_test PROPERTIES CXX_STANDARD 20)
+  add_test (NAME flow_test COMMAND flow_test)
+endif ()

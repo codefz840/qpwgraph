@@ -1,0 +1,22 @@
+pkgname=qpwgraph
+epoch=1
+pkgver=1.1.0
+pkgrel=3
+pkgdesc='PipeWire Graph Qt GUI Interface (local build with Audio flow UI)'
+arch=(x86_64)
+url='https://github.com/codefz840/qpwgraph'
+license=(GPL-2.0-or-later)
+groups=(pro-audio)
+depends=(glibc hicolor-icon-theme libgcc libstdc++ qt6-base qt6-svg alsa-lib libpipewire)
+makedepends=(cmake ninja qt6-tools)
+options=(!debug)
+# Builds from this source tree: run makepkg -si in this directory.
+
+build() {
+  cmake -S "$startdir/../.." -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
+  cmake --build build
+}
+
+package() {
+  DESTDIR="$pkgdir" cmake --install build
+}

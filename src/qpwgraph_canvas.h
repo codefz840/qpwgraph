@@ -129,6 +129,9 @@ public:
 	void resetNodes(uint node_type);
 	void clearNodes(uint node_type);
 
+	// Node list accessor.
+	const QList<qpwgraph_node *>& nodes() const { return m_nodes; }
+
 	// Special node finders.
 	qpwgraph_node *findNode(
 		const qpwgraph_node::NodeIdKey& node_key) const;

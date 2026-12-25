@@ -24,7 +24,11 @@
 
 #include <pipewire/pipewire.h>
 
+#include <QLibraryInfo>
+#include <QLocale>
+#include <QSettings>
 #include <QTextStream>
+#include <QTranslator>
 
 #include <QCommandLineParser>
 #include <QCommandLineOption>
@@ -62,6 +66,37 @@ qpwgraph_application::qpwgraph_application ( int& argc, char **argv )
 		QString("org.rncbc.%1").arg(PROJECT_NAME));
 
 	QApplication::setApplicationVersion(PROJECT_VERSION);
+
+	loadTranslations();
+}
+
+
+// Load the translations for the preferred system language.
+void qpwgraph_application::loadTranslations (void)
+{
+	const QStringList& langs = QLocale::system().uiLanguages();
+	for (const QString& lang : langs) {
+		// Built-in language: no translation needed.
+		if (lang == "C" || lang.startsWith("en"))
+			break;
+		// Falls back on less specific names (eg. zh_Hant_TW to zh_Hant)...
+		QTranslator *translator = new QTranslator(this);
+		if (translator->load(":/translations/qpwgraph_"
+				+ QString(lang).replace('-', '_'))) {
+			QApplication::installTranslator(translator);
+			// Standard dialogs and buttons...
+			QTranslator *qt_translator = new QTranslator(this);
+			if (qt_translator->load(QLocale(lang), "qtbase", "_",
+				#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+					QLibraryInfo::path(QLibraryInfo::TranslationsPath)))
+				#else
+					QLibraryInfo::location(QLibraryInfo::TranslationsPath)))
+				#endif
+				QApplication::installTranslator(qt_translator);
+			break;
+		}
+		delete translator;
+	}
 }
 
 
@@ -337,6 +372,13 @@ void qpwgraph_application::readyReadSlot (void)
 int main ( int argc, char *argv[] )
 {
 	Q_INIT_RESOURCE(qpwgraph);
+
+	// Must be set before Qt loads its own translations...
+	const QByteArray& language
+		= QSettings(PROJECT_DOMAIN, PROJECT_NAME)
+			.value("/Custom/Language").toByteArray();
+	if (!language.isEmpty())
+		qputenv("LANGUAGE", language);
 
 	qpwgraph_application app(argc, argv);
 

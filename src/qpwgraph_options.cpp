@@ -81,6 +81,12 @@ qpwgraph_options::qpwgraph_options ( qpwgraph_main *parent )
 			config->isAlsaMidiEnabled());
 	#endif
 		m_ui.ArrangeAlgorithmComboBox->setCurrentIndex(config->arrangeAlgorithm());
+		m_ui.LanguageComboBox->addItem(tr(DefaultName), QString());
+		m_ui.LanguageComboBox->addItem("English", "en");
+		m_ui.LanguageComboBox->addItem(QString::fromUtf8("繁體中文"), "zh_TW");
+		m_ui.LanguageComboBox->addItem(QString::fromUtf8("简体中文"), "zh_CN");
+		m_ui.LanguageComboBox->setCurrentIndex(qMax(0,
+			m_ui.LanguageComboBox->findData(config->customLanguage())));
 		resetCustomColorThemes(config->customColorTheme());
 		resetCustomStyleThemes(config->customStyleTheme());
 	}
@@ -154,6 +160,10 @@ qpwgraph_options::qpwgraph_options ( qpwgraph_main *parent )
 #endif
 
 	QObject::connect(m_ui.ArrangeAlgorithmComboBox,
+		SIGNAL(activated(int)),
+		SLOT(changed()));
+
+	QObject::connect(m_ui.LanguageComboBox,
 		SIGNAL(activated(int)),
 		SLOT(changed()));
 
@@ -308,6 +318,12 @@ void qpwgraph_options::accept (void)
 		config->saveComboBoxHistory(m_ui.MergerNodesNameComboBox);
 		// Custom themeing...
 		int nrestart = 0;
+		const QString& language
+			= m_ui.LanguageComboBox->currentData().toString();
+		if (language != config->customLanguage()) {
+			++nrestart;
+			config->setCustomLanguage(language);
+		}
 		const QString& old_style_theme
 			= config->customStyleTheme();
 		QString style_theme;

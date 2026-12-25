@@ -36,11 +36,8 @@ static const char *GraphGeometryGroup = "/GraphGeometry";
 static const char *GraphLayoutGroup = "/GraphLayout";
 
 static const char *GraphViewGroup   = "/GraphView";
-static const char *ViewMenubarKey   = "/Menubar";
-static const char *ViewToolbarKey   = "/Toolbar";
 static const char *ViewStatusbarKey = "/Statusbar";
 static const char *ViewThumbviewKey = "/Thumbview";
-static const char *ViewTextBesideIconsKey = "/TextBesideIcons";
 static const char *ViewZoomRangeKey = "/ZoomRange";
 static const char *ViewSortTypeKey  = "/SortType";
 static const char *ViewSortOrderKey = "/SortOrder";
@@ -56,7 +53,6 @@ static const char *PatchbayExclusiveKey = "/Exclusive";
 static const char *PatchbayAutoPinKey = "/AutoPin";
 static const char *PatchbayAutoDisconnectKey = "/AutoDisconnect";
 static const char *PatchbayRecentFilesKey = "/RecentFiles";
-static const char *PatchbayToolbarKey = "/Toolbar";
 static const char *PatchbayQueryQuitKey = "/QueryQuit";
 
 #ifdef CONFIG_SYSTEM_TRAY
@@ -81,6 +77,7 @@ static const char *NodesListKey = "/List";
 
 static const char *CustomGroup = "/Custom";
 static const char *CustomColorThemeKey = "/ColorTheme";
+static const char *CustomLanguageKey = "/Language";
 static const char *CustomStyleThemeKey = "/StyleTheme";
 
 static const char *HistoryGroup = "/History";
@@ -100,13 +97,12 @@ static const char *ModernName = "main";
 // Constructors.
 qpwgraph_config::qpwgraph_config ( QSettings *settings, bool owner )
 	: m_settings(settings), m_owner(owner),
-		m_menubar(false), m_toolbar(false), m_statusbar(false),
-		m_thumbview(0), m_texticons(false), m_zoomrange(false),
+		m_statusbar(false),
+		m_thumbview(0), m_zoomrange(false),
 		m_sorttype(0), m_sortorder(0),
 		m_repelnodes(false),
 		m_cthrunodes(false),
 		m_arrangealgo(0),
-		m_patchbay_toolbar(false),
 		m_patchbay_activated(false),
 		m_patchbay_exclusive(false),
 		m_patchbay_autopin(true),
@@ -156,28 +152,6 @@ QSettings *qpwgraph_config::settings (void) const
 }
 
 
-void qpwgraph_config::setMenubar ( bool menubar )
-{
-	m_menubar = menubar;
-}
-
-bool qpwgraph_config::isMenubar (void) const
-{
-	return m_menubar;
-}
-
-
-void qpwgraph_config::setToolbar ( bool toolbar )
-{
-	m_toolbar = toolbar;
-}
-
-bool qpwgraph_config::isToolbar (void) const
-{
-	return m_toolbar;
-}
-
-
 void qpwgraph_config::setStatusbar ( bool statusbar )
 {
 	m_statusbar = statusbar;
@@ -197,17 +171,6 @@ void qpwgraph_config::setThumbview ( int thumbview )
 int qpwgraph_config::thumbview (void) const
 {
 	return m_thumbview;
-}
-
-
-void qpwgraph_config::setTextBesideIcons ( bool texticons )
-{
-	m_texticons = texticons;
-}
-
-bool qpwgraph_config::isTextBesideIcons (void) const
-{
-	return m_texticons;
 }
 
 
@@ -277,17 +240,6 @@ void qpwgraph_config::setArrangeAlgorithm ( int arrangealgo )
 int qpwgraph_config::arrangeAlgorithm (void) const
 {
 	return m_arrangealgo;
-}
-
-
-void qpwgraph_config::setPatchbayToolbar ( bool toolbar )
-{
-	m_patchbay_toolbar = toolbar;
-}
-
-bool qpwgraph_config::isPatchbayToolbar (void) const
-{
-	return m_patchbay_toolbar;
 }
 
 
@@ -524,6 +476,17 @@ bool qpwgraph_config::isCustomColorDirty (void) const
 }
 
 
+void qpwgraph_config::setCustomLanguage ( const QString& language )
+{
+	m_language = language;
+}
+
+const QString& qpwgraph_config::customLanguage (void) const
+{
+	return m_language;
+}
+
+
 void qpwgraph_config::setCustomStyleTheme ( const QString& style_theme )
 {
 	m_style_theme = style_theme;
@@ -597,7 +560,6 @@ bool qpwgraph_config::restoreState ( QMainWindow *widget )
 #endif
 
 	m_settings->beginGroup(PatchbayGroup);
-	m_patchbay_toolbar = m_settings->value(PatchbayToolbarKey, true).toBool();
 	m_patchbay_dir = m_settings->value(PatchbayDirKey).toString();
 	m_patchbay_path = m_settings->value(PatchbayPathKey).toString();
 	m_patchbay_activated = m_settings->value(PatchbayActivatedKey, false).toBool();
@@ -616,15 +578,13 @@ bool qpwgraph_config::restoreState ( QMainWindow *widget )
 
 	m_settings->beginGroup(CustomGroup);
 	m_color_theme = m_settings->value(CustomColorThemeKey).toString();
+	m_language = m_settings->value(CustomLanguageKey).toString();
 	m_style_theme = m_settings->value(CustomStyleThemeKey).toString();
 	m_settings->endGroup();
 
 	m_settings->beginGroup(GraphViewGroup);
-	m_menubar = m_settings->value(ViewMenubarKey, true).toBool();
-	m_toolbar = m_settings->value(ViewToolbarKey, true).toBool();
 	m_statusbar = m_settings->value(ViewStatusbarKey, true).toBool();
 	m_thumbview = m_settings->value(ViewThumbviewKey, 0).toInt();
-	m_texticons = m_settings->value(ViewTextBesideIconsKey, true).toBool();
 	m_zoomrange = m_settings->value(ViewZoomRangeKey, false).toBool();
 	m_sorttype  = m_settings->value(ViewSortTypeKey, 0).toInt();
 	m_sortorder = m_settings->value(ViewSortOrderKey, 0).toInt();
@@ -709,7 +669,6 @@ bool qpwgraph_config::saveState ( QMainWindow *widget ) const
 #endif
 
 	m_settings->beginGroup(PatchbayGroup);
-	m_settings->setValue(PatchbayToolbarKey, m_patchbay_toolbar);
 	m_settings->setValue(PatchbayDirKey, m_patchbay_dir);
 	m_settings->setValue(PatchbayPathKey, m_patchbay_path);
 	m_settings->setValue(PatchbayActivatedKey, m_patchbay_activated);
@@ -722,15 +681,13 @@ bool qpwgraph_config::saveState ( QMainWindow *widget ) const
 
 	m_settings->beginGroup(CustomGroup);
 	m_settings->setValue(CustomColorThemeKey, m_color_theme);
+	m_settings->setValue(CustomLanguageKey, m_language);
 	m_settings->setValue(CustomStyleThemeKey, m_style_theme);
 	m_settings->endGroup();
 
 	m_settings->beginGroup(GraphViewGroup);
-	m_settings->setValue(ViewMenubarKey, m_menubar);
-	m_settings->setValue(ViewToolbarKey, m_toolbar);
 	m_settings->setValue(ViewStatusbarKey, m_statusbar);
 	m_settings->setValue(ViewThumbviewKey, m_thumbview);
-	m_settings->setValue(ViewTextBesideIconsKey, m_texticons);
 	m_settings->setValue(ViewZoomRangeKey, m_zoomrange);
 	m_settings->setValue(ViewSortTypeKey, m_sorttype);
 	m_settings->setValue(ViewSortOrderKey, m_sortorder);

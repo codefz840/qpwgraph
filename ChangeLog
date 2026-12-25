@@ -3,6 +3,23 @@ qpwgraph - A PipeWire Graph Qt GUI Interface
 
 ChangeLog
 
+GIT HEAD
+
+- New Audio flow page (now the default): devices, streams, mixes and
+  outputs laid out in columns, with volume and mute state; click on
+  any element to trace its signal path, drag from one to another to
+  connect. Shows audio, MIDI and/or video, single ports optionally.
+
+- New side-bar with devices, current patchbay and views; the former
+  canvas is now the Node canvas view. All menus are under one single
+  button; the old menu-bar and tool-bars are gone.
+
+- Traditional and Simplified Chinese translations, as of the system
+  language or as set in Options.
+
+- Dark color theme by default, unless a custom one is set.
+
+
 1.1.0  2026-12-10  A Late Autumn'26 Release.
 
 - Edit/Find... search field is now color-coded on whether any

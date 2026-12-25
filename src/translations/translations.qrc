@@ -1,0 +1,6 @@
+<RCC version="1.0">
+	<qresource prefix="/translations">
+		<file>qpwgraph_zh_Hans.qm</file>
+		<file>qpwgraph_zh_Hant.qm</file>
+	</qresource>
+</RCC>

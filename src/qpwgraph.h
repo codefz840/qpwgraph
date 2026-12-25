@@ -96,6 +96,9 @@ protected:
 
 private:
 
+	// Load the translations for the preferred system language.
+	void loadTranslations();
+
 	// Instance variables.
 	QWidget       *m_widget;
 #ifdef CONFIG_XUNIQUE

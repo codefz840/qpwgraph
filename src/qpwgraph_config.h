@@ -51,20 +51,11 @@ public:
 	void setSettings(QSettings *settings, bool owner = false);
 	QSettings *settings() const;
 
-	void setMenubar(bool menubar);
-	bool isMenubar() const;
-
-	void setToolbar(bool toolbar);
-	bool isToolbar() const;
-
 	void setStatusbar(bool statusbar);
 	bool isStatusbar() const;
 
 	void setThumbview(int thumbview);
 	int thumbview() const;
-
-	void setTextBesideIcons(bool texticons);
-	bool isTextBesideIcons() const;
 
 	void setZoomRange(bool zoomrange);
 	bool isZoomRange() const;
@@ -83,9 +74,6 @@ public:
 
 	void setArrangeAlgorithm(int arrangealgo);
 	int arrangeAlgorithm() const;
-
-	void setPatchbayToolbar(bool toolbar);
-	bool isPatchbayToolbar() const;
 
 	void setPatchbayDir(const QString& dir);
 	const QString& patchbayDir() const;
@@ -144,6 +132,9 @@ public:
 	void setCustomColorDirty(bool color_dirty);
 	bool isCustomColorDirty() const;
 
+	void setCustomLanguage(const QString& language);
+	const QString& customLanguage() const;
+
 	void setCustomStyleTheme(const QString& style_theme);
 	const QString& customStyleTheme() const;
 
@@ -174,11 +165,8 @@ private:
 	QSettings  *m_settings;
 	bool        m_owner;
 
-	bool        m_menubar;
-	bool        m_toolbar;
 	bool        m_statusbar;
 	int         m_thumbview;
-	bool        m_texticons;
 	bool        m_zoomrange;
 	int         m_sorttype;
 	int         m_sortorder;
@@ -188,7 +176,6 @@ private:
 
 	int         m_arrangealgo;
 
-	bool        m_patchbay_toolbar;
 	QString     m_patchbay_dir;
 	QString     m_patchbay_path;
 	bool        m_patchbay_activated;
@@ -213,6 +200,8 @@ private:
 
 	QString     m_color_theme;
 	bool        m_color_dirty;
+
+	QString     m_language;
 
 	QString     m_style_theme;
 	bool        m_style_dirty;

@@ -39,6 +39,9 @@ class qpwgraph_connect;
 
 class qpwgraph_systray;
 class qpwgraph_thumb;
+class qpwgraph_flow;
+
+struct qpwgraph_flow_graph;
 
 class QEvent;
 class QResizeEvent;
@@ -50,6 +53,12 @@ class QSpinBox;
 class QComboBox;
 
 class QActionGroup;
+
+class QButtonGroup;
+class QLineEdit;
+class QListWidget;
+class QStackedWidget;
+class QToolButton;
 
 class QSessionManager;
 
@@ -111,9 +120,6 @@ protected slots:
 	// Graph selection change slot.
 	void stabilize();
 
-	// Tool-bar orientation change slot.
-	void orientationChanged(Qt::Orientation orientation);
-
 	// Options/settings dialog accessor.
 	void graphOptions();
 
@@ -137,15 +143,10 @@ protected slots:
 	void patchbayManage();
 
 	// View menu slots.
-	void viewMenubar(bool on);
-	void viewGraphToolbar(bool on);
-	void viewPatchbayToolbar(bool on);
 	void viewStatusbar(bool on);
 
 	void viewThumbviewAction();
 	void viewThumbview(int thumbview);
-
-	void viewTextBesideIcons(bool on);
 
 	void viewCenter();
 	void viewRefresh();
@@ -162,6 +163,10 @@ protected slots:
 	void viewConnectThroughNodes(bool on);
 
 	void viewFullscreen(bool on);
+
+	// Main page switching slots.
+	void viewFlowPage();
+	void viewCanvasPage();
 
 	// Help menu slots.
 	void helpAbout();
@@ -221,6 +226,25 @@ protected:
 	// Update patchbay names combo-box (toolbar).
 	void updatePatchbayNames();
 
+	// Side-bar and main pages set-up.
+	void setupPages(QAction *undo_action, QAction *redo_action);
+	void updatePage();
+	bool isCanvasPage() const;
+
+	// Audio flow page methods.
+	enum FlowType { FlowAudio = 0, FlowMidi, FlowVideo, FlowAll };
+
+	qpwgraph_flow_graph flowGraph(int flow_type) const;
+	void updateFlow();
+
+	void flowSelectionChanged();
+	void flowConnect(const QStringList& outs, const QStringList& ins);
+
+	qpwgraph_item *flowItem() const;
+	void flowRename();
+
+	void flowContextMenu(QContextMenuEvent *event);
+
 	// Item sect predicate.
 	qpwgraph_sect *item_sect(qpwgraph_item *item) const;
 
@@ -260,7 +284,6 @@ private:
 	int     m_patchbay_untitled;
 
 	QComboBox *m_patchbay_names;
-	QAction   *m_patchbay_names_tool;
 
 	qpwgraph_systray *m_systray;
 	bool m_systray_closed;
@@ -268,6 +291,14 @@ private:
 	QActionGroup *m_thumb_mode;
 	qpwgraph_thumb *m_thumb;
 	int m_thumb_update;
+
+	QStackedWidget *m_pages;
+	QToolButton *m_flow_button;
+	QToolButton *m_canvas_button;
+	QListWidget *m_devices;
+	qpwgraph_flow *m_flow;
+	QButtonGroup *m_flow_types;
+	QLineEdit *m_flow_search;
 };
 
 

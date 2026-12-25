@@ -114,13 +114,6 @@
     <property name="title">
      <string>&amp;View</string>
     </property>
-    <widget class="QMenu" name="viewToolbarMenu">
-     <property name="title">
-      <string>&amp;Toolbar</string>
-     </property>
-     <addaction name="viewGraphToolbarAction"/>
-     <addaction name="viewPatchbayToolbarAction"/>
-    </widget>
     <widget class="QMenu" name="viewThumbviewMenu">
      <property name="title">
       <string>T&amp;humbview</string>
@@ -173,13 +166,10 @@
      <addaction name="viewSortAscendingAction"/>
      <addaction name="viewSortDescendingAction"/>
     </widget>
-    <addaction name="viewMenubarAction"/>
-    <addaction name="viewToolbarMenu"/>
     <addaction name="viewStatusbarAction"/>
     <addaction name="separator"/>
     <addaction name="viewThumbviewMenu"/>
     <addaction name="separator"/>
-    <addaction name="viewTextBesideIconsAction"/>
     <addaction name="viewColorsMenu"/>
     <addaction name="viewSortMenu"/>
     <addaction name="separator"/>
@@ -210,68 +200,6 @@
    <addaction name="viewMenu"/>
    <addaction name="separator"/>
    <addaction name="helpMenu"/>
-  </widget>
-  <widget class="QToolBar" name="graphToolbar">
-   <property name="allowedAreas">
-    <set>Qt::AllToolBarAreas</set>
-   </property>
-   <property name="orientation">
-    <enum>Qt::Horizontal</enum>
-   </property>
-   <property name="toolButtonStyle">
-    <enum>Qt::ToolButtonTextBesideIcon</enum>
-   </property>
-   <property name="floatable">
-    <bool>true</bool>
-   </property>
-   <attribute name="toolBarArea">
-    <enum>TopToolBarArea</enum>
-   </attribute>
-   <attribute name="toolBarBreak">
-    <bool>false</bool>
-   </attribute>
-   <addaction name="graphConnectAction"/>
-   <addaction name="graphDisconnectAction"/>
-   <addaction name="separator"/>
-   <addaction name="viewCenterAction"/>
-   <addaction name="separator"/>
-   <addaction name="viewZoomInAction"/>
-   <addaction name="viewZoomOutAction"/>
-   <addaction name="separator"/>
-   <addaction name="viewZoomFitAction"/>
-   <addaction name="viewZoomResetAction"/>
-   <addaction name="separator"/>
-   <addaction name="viewZoomRangeAction"/>
-  </widget>
-  <widget class="QToolBar" name="patchbayToolbar">
-   <property name="allowedAreas">
-    <set>Qt::AllToolBarAreas</set>
-   </property>
-   <property name="orientation">
-    <enum>Qt::Horizontal</enum>
-   </property>
-   <property name="toolButtonStyle">
-    <enum>Qt::ToolButtonTextBesideIcon</enum>
-   </property>
-   <property name="floatable">
-    <bool>true</bool>
-   </property>
-   <attribute name="toolBarArea">
-    <enum>TopToolBarArea</enum>
-   </attribute>
-   <attribute name="toolBarBreak">
-    <bool>true</bool>
-   </attribute>
-   <addaction name="patchbayNewAction"/>
-   <addaction name="patchbayOpenAction"/>
-   <addaction name="patchbaySaveAction"/>
-   <addaction name="separator"/>
-   <addaction name="patchbayActivatedAction"/>
-   <addaction name="patchbayExclusiveAction"/>
-   <addaction name="separator"/>
-   <addaction name="patchbayEditAction"/>
-   <addaction name="patchbayPinAction"/>
-   <addaction name="patchbayUnpinAction"/>
   </widget>
   <action name="graphConnectAction">
    <property name="icon">
@@ -669,60 +597,6 @@
     <string>F2</string>
    </property>
   </action>
-  <action name="viewMenubarAction">
-   <property name="checkable">
-    <bool>true</bool>
-   </property>
-   <property name="text">
-    <string>&amp;Menubar</string>
-   </property>
-   <property name="iconText">
-    <string>Menubar</string>
-   </property>
-   <property name="toolTip">
-    <string>Menubar</string>
-   </property>
-   <property name="statusTip">
-    <string>Show/hide the main program window menubar</string>
-   </property>
-   <property name="shortcut">
-    <string>Ctrl+M</string>
-   </property>
-  </action>
-  <action name="viewGraphToolbarAction">
-   <property name="checkable">
-    <bool>true</bool>
-   </property>
-   <property name="text">
-    <string>&amp;Graph</string>
-   </property>
-   <property name="iconText">
-    <string>Graph Toolbar</string>
-   </property>
-   <property name="toolTip">
-    <string>Graph toolbar</string>
-   </property>
-   <property name="statusTip">
-    <string>Show/hide main program graph toolbar</string>
-   </property>
-  </action>
-  <action name="viewPatchbayToolbarAction">
-   <property name="checkable">
-    <bool>true</bool>
-   </property>
-   <property name="text">
-    <string>&amp;Patchbay</string>
-   </property>
-   <property name="iconText">
-    <string>Patchbay Toolbar</string>
-   </property>
-   <property name="toolTip">
-    <string>Patchbay toolbar</string>
-   </property>
-   <property name="statusTip">
-    <string>Show/hide main program patchbay toolbar</string>
-   </property>
-  </action>
   <action name="viewStatusbarAction">
    <property name="checkable">
     <bool>true</bool>
@@ -841,23 +715,6 @@
    </property>
    <property name="shortcut">
     <string/>
-   </property>
-  </action>
-  <action name="viewTextBesideIconsAction">
-   <property name="checkable">
-    <bool>true</bool>
-   </property>
-   <property name="text">
-    <string>Text Beside &amp;Icons</string>
-   </property>
-   <property name="iconText">
-    <string>Text Beside Icons</string>
-   </property>
-   <property name="toolTip">
-    <string>Text beside icons</string>
-   </property>
-   <property name="statusTip">
-    <string>Show/hide text beside icons</string>
    </property>
   </action>
   <action name="viewCenterAction">

@@ -26,9 +26,17 @@
 
 #include <pipewire/pipewire.h>
 
+#include <spa/param/audio/raw.h>
+#include <spa/param/param.h>
+#include <spa/param/props.h>
+#include <spa/pod/iter.h>
+
 #include <QMutexLocker>
 #include <QMultiHash>
 #include <QTimer>
+
+#include <algorithm>
+#include <cmath>
 
 
 // Default port types...
@@ -139,6 +147,8 @@ struct qpwgraph_pipewire::Node : public qpwgraph_pipewire::Object
 	bool node_changed;
 	bool node_ready;
 	uint name_num;
+	float node_volume;	// cubic scale; negative if unknown.
+	bool node_muted;
 };
 
 struct qpwgraph_pipewire::Port : public qpwgraph_pipewire::Object
@@ -272,9 +282,47 @@ void qpwgraph_node_event_info ( void *data, const struct pw_node_info *info )
 }
 
 static
+void qpwgraph_node_event_param (
+	void *data, int /*seq*/, uint32_t id,
+	uint32_t /*index*/, uint32_t /*next*/, const struct spa_pod *param )
+{
+	qpwgraph_pipewire::Object *object
+		= static_cast<qpwgraph_pipewire::Object *> (data);
+	if (object == nullptr || param == nullptr || id != SPA_PARAM_Props)
+		return;
+
+	qpwgraph_pipewire::Node *node
+		= static_cast<qpwgraph_pipewire::Node *> (object);
+	float volume = node->node_volume;
+	bool muted = node->node_muted;
+
+	const struct spa_pod_prop *prop
+		= spa_pod_find_prop(param, nullptr, SPA_PROP_channelVolumes);
+	if (prop) {
+		float volumes[SPA_AUDIO_MAX_CHANNELS];
+		const uint32_t nvolumes = spa_pod_copy_array(
+			&prop->value, SPA_TYPE_Float, volumes, SPA_AUDIO_MAX_CHANNELS);
+		if (nvolumes > 0)
+			volume = ::cbrtf(*std::max_element(volumes, volumes + nvolumes));
+	}
+
+	prop = spa_pod_find_prop(param, nullptr, SPA_PROP_mute);
+	if (prop)
+		spa_pod_get_bool(&prop->value, &muted);
+
+	if (node->node_volume != volume || node->node_muted != muted) {
+		node->node_volume = volume;
+		node->node_muted = muted;
+		if (object->p && object->p->pw)
+			object->p->pw->changedNotify();
+	}
+}
+
+static
 const struct pw_node_events qpwgraph_node_events = {
 	.version = PW_VERSION_NODE_EVENTS,
 	.info = qpwgraph_node_event_info,
+	.param = qpwgraph_node_event_param,
 };
 // node-events.
 
@@ -393,6 +441,11 @@ void qpwgraph_pipewire::Object::create_proxy ( qpwgraph_pipewire *pw )
 			&p->object_listener, events, this);
 		pw_proxy_add_listener(proxy,
 			&p->proxy_listener, &qpwgraph_proxy_events, this);
+		if (type == Node) {
+			// Get notified of volume and mute changes...
+			uint32_t param_ids[] = { SPA_PARAM_Props };
+			pw_node_subscribe_params((struct pw_node *)proxy, param_ids, 1);
+		}
 	}
 }
 
@@ -817,8 +870,10 @@ void qpwgraph_pipewire::reset (void)
 
 	close();
 
-	if (!open())
+	if (!open()) {
+		changedNotify(); // Nothing left to show.
 		QTimer::singleShot(3000, this, SLOT(reset()));
+	}
 }
 
 
@@ -1145,6 +1200,57 @@ void qpwgraph_pipewire::clearItems (void)
 }
 
 
+// Node details for the audio flow view.
+void qpwgraph_pipewire::flowNode (
+	uint node_id, qpwgraph_flow_graph::Node& node2, QSet<uint>& monitors ) const
+{
+	if (m_data == nullptr)
+		return;
+
+	// All objects are changed under the loop lock...
+	pw_thread_loop_lock(m_data->loop);
+
+	const Node *node = findNode(node_id);
+	const struct pw_node_info *info = nullptr;
+	if (node && node->p)
+		info = static_cast<const struct pw_node_info *> (node->p->info);
+	if (info && info->props) {
+		const auto prop = [info](const char *key) {
+			return QString::fromUtf8(spa_dict_lookup(info->props, key));
+		};
+		for (const char *key : {
+				PW_KEY_NODE_DESCRIPTION, PW_KEY_NODE_NICK, PW_KEY_NODE_NAME }) {
+			const QString& name = prop(key);
+			if (!name.isEmpty()) {
+				node2.name = name;
+				break;
+			}
+		}
+		node2.app = prop(PW_KEY_APP_NAME);
+		node2.media_name = prop(PW_KEY_MEDIA_NAME);
+		node2.media_class = prop(PW_KEY_MEDIA_CLASS);
+		node2.link_group = prop(PW_KEY_NODE_LINK_GROUP);
+		node2.device = !prop(PW_KEY_DEVICE_ID).isEmpty()
+			|| !prop(PW_KEY_DEVICE_API).isEmpty();
+		for (const QString& icon : {
+				prop(PW_KEY_APP_ICON_NAME),
+				prop(PW_KEY_APP_PROCESS_BINARY),
+				node2.app.toLower(), node2.name.toLower() }) {
+			if (!icon.isEmpty())
+				node2.icons.append(icon);
+		}
+		node2.volume = node->node_volume;
+		node2.muted = node->node_muted;
+		foreach (const Port *port, node->node_ports) {
+			if (port->port_flags & Port::Monitor)
+				monitors.insert(port->id);
+		}
+	}
+
+	pw_thread_loop_unlock(m_data->loop);
+}
+
+
 // Special port-type colors defaults (static).
 void qpwgraph_pipewire::resetPortTypeColors ( qpwgraph_canvas *canvas )
 {
@@ -1271,6 +1377,8 @@ qpwgraph_pipewire::Node *qpwgraph_pipewire::createNode (
 	node->node_changed = false;
 	node->node_ready = false;
 	node->name_num = 0;
+	node->node_volume = -1.0f;
+	node->node_muted = false;
 
 
 	Data::NodeNames *node_names = nullptr;

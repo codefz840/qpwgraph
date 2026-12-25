@@ -24,6 +24,7 @@
 
 #include "config.h"
 #include "qpwgraph_sect.h"
+#include "qpwgraph_flow.h"
 
 #include <QHash>
 
@@ -58,6 +59,10 @@ public:
 	// PipeWire graph updaters.
 	void updateItems();
 	void clearItems();
+
+	// Node details for the audio flow view.
+	void flowNode(uint node_id,
+		qpwgraph_flow_graph::Node& node2, QSet<uint>& monitors) const;
 
 	// Special port-type colors defaults.
 	static void resetPortTypeColors(qpwgraph_canvas *canvas);

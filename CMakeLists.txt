@@ -73,7 +73,7 @@ else ()
   find_package (QT QUIET NAMES Qt5)
 endif ()
 
-find_package (Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Core Gui Widgets Xml Svg)
+find_package (Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Core Gui Widgets Xml Svg LinguistTools)
 
 if (CONFIG_SYSTEM_TRAY)
   find_package (Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Network)
